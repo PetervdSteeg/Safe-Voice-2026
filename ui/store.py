@@ -65,6 +65,11 @@ def _connect():
             conn.execute(f"ALTER TABLE records ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
     if "topic_number" not in {r["name"] for r in conn.execute("PRAGMA table_info(topics)")}:
         conn.execute("ALTER TABLE topics ADD COLUMN topic_number INTEGER NOT NULL DEFAULT 0")
+    # An archive string is never allocated twice: the database refuses a second topic number, and a second
+    # record number and version in the same topic (rows without numbers, from before the numbering, are ignored).
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_topic_number ON topics(topic_number) WHERE topic_number > 0")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_record_archive ON records(topic_id, record_number, record_version)"
+                 " WHERE record_number > 0")
     conn.commit()
     return conn
 
@@ -138,12 +143,18 @@ def create_topic(user, title, description):
         raise ValueError(f"The description can have at most {DESCRIPTION_MAX_WORDS} words.")
     topic = {"id": _new_id("T"), "owner": user, "title": title, "description": description,
              "created": datetime.now()}
-    with closing(_connect()) as db, db:
-        # Topic number: the next succession number over all topics (counted inside the transaction).
-        topic["topic_number"] = db.execute("SELECT COALESCE(MAX(topic_number), 0) + 1 FROM topics").fetchone()[0]
-        db.execute("INSERT INTO topics (id, owner, title, description, created, topic_number) VALUES (?, ?, ?, ?, ?, ?)",
-                   (topic["id"], user, secure.encrypt(title), secure.encrypt(description),
-                    topic["created"].isoformat(), topic["topic_number"]))
+    while True:
+        try:
+            with closing(_connect()) as db, db:
+                # Topic number: the next succession number over all topics (counted inside the transaction).
+                topic["topic_number"] = db.execute("SELECT COALESCE(MAX(topic_number), 0) + 1 FROM topics").fetchone()[0]
+                db.execute("INSERT INTO topics (id, owner, title, description, created, topic_number)"
+                           " VALUES (?, ?, ?, ?, ?, ?)",
+                           (topic["id"], user, secure.encrypt(title), secure.encrypt(description),
+                            topic["created"].isoformat(), topic["topic_number"]))
+            break
+        except sqlite3.IntegrityError:
+            topic["id"] = _new_id("T")  # ID or number taken at the same moment: draw again
     audit.log(user, "topic_created", detail=topic["id"])
     return topic
 

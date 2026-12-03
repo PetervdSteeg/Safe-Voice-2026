@@ -227,3 +227,26 @@ def test_topics_get_the_next_number_and_records_restart_in_each_topic():
     first = store.submit_record("alice", t1["id"], "", "", DATA)
     other = store.submit_record("bob", t2["id"], "", "", DATA)
     assert (first["record_number"], other["record_number"]) == (1, 1)   # restarts in every topic
+
+
+def test_archive_strings_follow_the_sequencing_rules_and_are_never_reused():
+    """The example sequence of the archive string specification, in order."""
+    from src.orchestrator.payload import archive_string
+
+    def label(topic, rec):
+        return archive_string(topic["topic_number"], rec["record_number"], rec["record_version"])
+
+    t1 = store.create_topic("alice", "One", "")
+    first = store.submit_record("alice", t1["id"], "", "", DATA)
+    second = store.submit_record("alice", t1["id"], "", "", DATA)
+    v2 = store.submit_record("alice", t1["id"], "", "", DATA, corrects=second["id"], reason="a")
+    v3 = store.submit_record("alice", t1["id"], "", "", DATA, corrects=v2["id"], reason="b")
+    third = store.submit_record("alice", t1["id"], "", "", DATA)
+    t2 = store.create_topic("alice", "Two", "")
+    assert [label(t1, r) for r in (first, second, v2, v3, third)] == [
+        "001.001.001", "001.002.001", "001.002.002", "001.002.003", "001.003.001"]
+    assert t2["topic_number"] == 2 and store.submit_record("alice", t2["id"], "", "", DATA)["record_number"] == 1
+    # the database refuses a second allocation of the same string
+    import sqlite3
+    with pytest.raises(sqlite3.IntegrityError), sqlite3.connect(store.DB_PATH) as db:
+        db.execute("UPDATE records SET record_number = 1, record_version = 1 WHERE id = ?", (second["id"],))
