@@ -26,24 +26,32 @@ SYNCED, NOT_SYNCED = "synced", "not_synced"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS topics (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '', created TEXT NOT NULL);
+    description TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, topic_number INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS records (
     id TEXT PRIMARY KEY, topic_id TEXT NOT NULL REFERENCES topics(id), owner TEXT NOT NULL,
     title TEXT NOT NULL, narrative TEXT NOT NULL, submitted TEXT NOT NULL,
     corrects TEXT, reason TEXT NOT NULL DEFAULT '', data TEXT NOT NULL,
-    hash TEXT NOT NULL, sync_status TEXT NOT NULL, sync_message TEXT NOT NULL DEFAULT '');
+    hash TEXT NOT NULL, sync_status TEXT NOT NULL, sync_message TEXT NOT NULL DEFAULT '',
+    record_number INTEGER NOT NULL DEFAULT 0, record_version INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS idx_records_owner ON records(owner, topic_id);
 """
 
 # Coordinates are generalised to 3 decimals (about 110 m) when a record is saved (W4-02), so the
 # stored copy, the screens and the RDF all have the same precision.
 COORD_DECIMALS = 3
-_COORD_PATHS = [(*base, axis) for base in (("incident", "departure"), ("incident", "destination"),
-                                           ("victim", "current_location"))
+_COORD_PATHS = [("incident", "locations", slot, axis)
+                for slot in ("departure", "incident", "detention", "reporting", "report_detention")
                 for axis in ("latitude", "longitude")]
 
+# A topic description is free text of at most this many words (professor's specification).
+DESCRIPTION_MAX_WORDS = 250
+
+
+def word_count(text):
+    return len((text or "").split())
+
 # Date values inside a record's "data", stored as ISO text and turned back into dates on read.
-_DATE_PATHS = [("incident", "departure", "date"), ("incident", "destination", "date"), ("publication", "date")]
+_DATE_PATHS = [("incident", "reported_date")]
 
 
 def _connect():
@@ -51,6 +59,13 @@ def _connect():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(records)")}
+    for name in ("record_number", "record_version"):  # database made before the numbering existed
+        if name not in columns:
+            conn.execute(f"ALTER TABLE records ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
+    if "topic_number" not in {r["name"] for r in conn.execute("PRAGMA table_info(topics)")}:
+        conn.execute("ALTER TABLE topics ADD COLUMN topic_number INTEGER NOT NULL DEFAULT 0")
+    conn.commit()
     return conn
 
 
@@ -119,12 +134,16 @@ def get_topic(user, topic_id):
 
 
 def create_topic(user, title, description):
+    if word_count(description) > DESCRIPTION_MAX_WORDS:
+        raise ValueError(f"The description can have at most {DESCRIPTION_MAX_WORDS} words.")
     topic = {"id": _new_id("T"), "owner": user, "title": title, "description": description,
              "created": datetime.now()}
     with closing(_connect()) as db, db:
-        db.execute("INSERT INTO topics VALUES (?, ?, ?, ?, ?)",
+        # Topic number: the next succession number over all topics (counted inside the transaction).
+        topic["topic_number"] = db.execute("SELECT COALESCE(MAX(topic_number), 0) + 1 FROM topics").fetchone()[0]
+        db.execute("INSERT INTO topics (id, owner, title, description, created, topic_number) VALUES (?, ?, ?, ?, ?, ?)",
                    (topic["id"], user, secure.encrypt(title), secure.encrypt(description),
-                    topic["created"].isoformat()))
+                    topic["created"].isoformat(), topic["topic_number"]))
     audit.log(user, "topic_created", detail=topic["id"])
     return topic
 
@@ -209,13 +228,30 @@ def submit_record(user, topic_id, title, narrative, data, corrects=None, reason=
               "submitted": datetime.now(), "corrects": corrects, "reason": reason, "data": data}
     while True:
         record["id"] = _new_id("R")
-        record["hash"] = audit.record_hash(record)
         try:
             with closing(_connect()) as db, db:
-                db.execute("INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                # Numbering (counted inside the transaction). A new record gets the next record number in its topic
+                # and version 1. A correction is a new version of the record it corrects: same number, version + 1.
+                if corrects:
+                    record["record_number"] = original["record_number"]
+                    version = db.execute("SELECT MAX(record_version) FROM records WHERE topic_id = ? AND owner = ?"
+                                         " AND record_number = ?", (topic_id, user, record["record_number"])).fetchone()[0] + 1
+                else:
+                    record["record_number"] = db.execute(
+                        "SELECT COALESCE(MAX(record_number), 0) + 1 FROM records WHERE topic_id = ? AND owner = ?",
+                        (topic_id, user)).fetchone()[0]
+                    version = 1
+                record["record_version"] = version
+                if not title:
+                    record["title"] = title = f"Record {record['record_number']}"
+                record["hash"] = audit.record_hash(record)
+                db.execute("INSERT INTO records (id, topic_id, owner, title, narrative, submitted, corrects, reason,"
+                           " data, hash, sync_status, sync_message, record_number, record_version)"
+                           " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (record["id"], topic_id, user, secure.encrypt(title), secure.encrypt(narrative),
                             record["submitted"].isoformat(), corrects, secure.encrypt(reason),
-                            secure.encrypt(_dumps(data)), record["hash"], NOT_SYNCED, ""))
+                            secure.encrypt(_dumps(data)), record["hash"], NOT_SYNCED, "",
+                            record["record_number"], version))
             break
         except sqlite3.IntegrityError:
             continue  # ID collision (vanishingly rare): draw another
@@ -315,7 +351,8 @@ def _failure_reason(status):
 def _sync(record):
     """Run the pipeline for a stored record and save the outcome. Never raises."""
     try:
-        _, status = run_pipeline(payload_to_frame(build_payload(record)))
+        topic = get_topic(record["owner"], record["topic_id"])
+        _, status = run_pipeline(payload_to_frame(build_payload(record, topic)))
     except Exception as exc:  # noqa: BLE001 - shown to the user as a plain message, details go to the log
         status = "Failed: unexpected error"
         # Exception type and place only: the message could contain report content.

@@ -19,6 +19,7 @@ TYPE_TRANSLATION = {
     'decimal': 'FLOAT',        # old schema layout
     'boolean': 'BOOL',
     'url': 'STRING',
+    'list': 'LIST',            # multi-select fields: a list of values or of {type, detail} entries
 }
 # ---------------------
 
@@ -30,6 +31,14 @@ def translate_type(raw_type):
     if result is None:
         print(f"[CLEANER] Warning: unknown CDM data type '{raw_type}'. Add it to TYPE_TRANSLATION.")
     return result
+
+def _as_list(value):
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if value is None or (not isinstance(value, (dict, str)) and pd.isna(value)):
+        return []
+    return [value]
+
 
 def normalize_name(s):
     """Converts CDM string (e.g., 'Record ID') to flat snake_case (e.g., 'record_id')."""
@@ -126,6 +135,19 @@ def _read_cdm(cdm_file_path):
 
     return fields
 
+def _round_places(places):
+    """Round the coordinates of every place in a list of location entries to 3 decimals."""
+    out = []
+    for place in places or []:
+        if isinstance(place, dict):
+            place = dict(place)
+            for axis in ('latitude', 'longitude'):
+                if isinstance(place.get(axis), (int, float)) and not isinstance(place.get(axis), bool):
+                    place[axis] = round(place[axis], 3)
+        out.append(place)
+    return out
+
+
 def clean_and_preprocess(df, flat_to_format_map, required_columns=None):
     """
     Performs the data cleaning and pre-processing steps, including dropping records
@@ -165,6 +187,7 @@ def clean_and_preprocess(df, flat_to_format_map, required_columns=None):
     FLOAT_COLUMNS = []
     DATE_COLUMNS = []
     BOOL_COLUMNS = []
+    LIST_COLUMNS = []
 
     # 3. Convert the data to correct data type defined by the format map for further data processing steps
     for flat_col_name in df.columns:
@@ -182,6 +205,8 @@ def clean_and_preprocess(df, flat_to_format_map, required_columns=None):
             DATE_COLUMNS.append(flat_col_name)
         elif required_format == 'BOOL':
             BOOL_COLUMNS.append(flat_col_name)
+        elif required_format == 'LIST':
+            LIST_COLUMNS.append(flat_col_name)
 
     # Applying data type conversions
     
@@ -204,23 +229,17 @@ def clean_and_preprocess(df, flat_to_format_map, required_columns=None):
         df[col] = (df[col].astype('string').str.strip().str.lower()
                    .map({'true': True, 'false': False}).astype('boolean'))
 
+    # e. LIST: a missing value becomes an empty list, a single value a list of one
+    for col in LIST_COLUMNS:
+        df[col] = df[col].apply(_as_list)
+
     # 4. Anonymize the location information by rounding the latitude and longitude
     # NOTE: The column names here must be accurate to the column names in config/field_crosswalk.csv.
-    location_cols = [
-        'data_victim_current_location_latitude',
-        'data_victim_current_location_longitude',
-        'data_incident_departure_latitude',
-        'data_incident_departure_longitude',
-        'data_incident_destination_latitude',
-        'data_incident_destination_longitude'
-    ]
-
-    for col in location_cols:
-        # Check if column exists to avoid KeyErrors if the schema changes
+    # The coordinates are inside the list of location assertions.
+    for col in ('data_incident_locations',):
         if col in df.columns:
-            # Round to 3 decimal places
-            df[col] = df[col].round(3)
-    
+            df[col] = df[col].apply(_round_places)
+
     print("[PIPELINE] Data cleaning complete.")
     return df
 

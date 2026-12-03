@@ -77,6 +77,10 @@ def _blob(record):
     content = {k: record[k] for k in ("id", "topic_id", "owner", "title", "narrative", "corrects", "reason")}
     content["submitted"] = record["submitted"].isoformat()
     content["data"] = record["data"]
+    # Numbering was added with the second form: only included when set, so older hashes stay valid.
+    for key in ("record_number", "record_version"):
+        if record.get(key):
+            content[key] = record[key]
     return json.dumps(content, sort_keys=True, default=lambda o: o.isoformat(), ensure_ascii=False).encode("utf-8")
 
 

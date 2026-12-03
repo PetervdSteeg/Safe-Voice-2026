@@ -37,7 +37,8 @@ hds:environmental a skos:Concept ;
 hds:humanTrafficking a skos:Concept ;
     skos:prefLabel "Human trafficking"@en ;
     dcterms:description "An incident involving the recruitment, movement, harbouring, or receipt of people for exploitation through coercion, deception, or abuse of vulnerability, including child trafficking for which such means are not required."@en ;
-    hds:applicableProperty hds:casualties ;
+    hds:applicableProperty hds:casualties, hds:reportedAt, hds:informationSource, hds:incidentCharacteristic,
+        hds:victimDescriptor, hds:hasLocation, hds:hasJourney, hds:hasInformationSource, hds:hasWitness ;
     skos:inScheme hds:incidentDomainScheme .
 
 hds:humanitarian a skos:Concept ;
@@ -120,3 +121,452 @@ hds:casualties a owl:DatatypeProperty ;
     rdfs:comment "An incident casualty count. Whether this counts deaths, injuries, or both remains to be agreed. Omit an unknown count rather than representing it as zero."@en .
 hds:weaponsUsed a owl:DatatypeProperty ; 
     rdfs:label "weapons used"@en .
+
+
+# ---------------------------------------------------------------------------
+# Record (SafeVoice proposal)
+# A record only carries metadata (number, version, time, who entered and authored it); the content of a
+# report is described by the incident the record points to. Topics are defined by the SafeVoice extension.
+# ---------------------------------------------------------------------------
+hds:Record a owl:Class ;
+    rdfs:label "Record"@en ;
+    rdfs:comment "Metadata of one version of a report. It holds no incident content: see hds:describesIncident."@en .
+hds:describesIncident a owl:ObjectProperty ;
+    rdfs:label "describes incident"@en ;
+    rdfs:domain hds:Record ;
+    rdfs:range hds:Incident .
+hds:recordNumber a owl:DatatypeProperty ;
+    rdfs:label "record number"@en ;
+    rdfs:comment "Succession number of the record in its collection (for example a topic): every new record gets the next number, starting at 1 in each collection. All versions of a record share its number."@en ;
+    rdfs:domain hds:Record .
+hds:recordVersion a owl:DatatypeProperty ;
+    rdfs:label "record version"@en ;
+    rdfs:comment "Version number of a record: 1 for the first version, one more for each new version. The record number does not change."@en ;
+    rdfs:domain hds:Record .
+
+# ---------------------------------------------------------------------------
+# Roles and information provenance (specification "Incident reporting: roles and information provenance")
+# The five roles are separate relationships. A person can have several roles and a role can have several
+# people. None of them implies another, and none implies that the information was verified.
+# ---------------------------------------------------------------------------
+hds:Person a owl:Class ;
+    rdfs:label "Person"@en ;
+    rdfs:comment "A person in one of the roles below, recorded as an alias or short description rather than a real name unless the context allows it. Mark it with hds:sensitivity."@en ;
+    rdfs:subClassOf prov:Agent .
+hds:enteredBy a owl:ObjectProperty ;
+    rdfs:label "entered by (data entry operator)"@en ;
+    rdfs:comment "The person who entered the record or information into the system. The administrative act of data entry; it does not imply authorship or verification."@en ;
+    rdfs:domain hds:Record ; rdfs:range prov:Agent .
+hds:authoredBy a owl:ObjectProperty ;
+    rdfs:label "authored by (record author)"@en ;
+    rdfs:comment "The person who created, compiled or formally adopted the record and is responsible for its content as a documentary account."@en ;
+    rdfs:domain hds:Record ; rdfs:range prov:Agent .
+hds:hasInformationSource a owl:ObjectProperty ;
+    rdfs:label "has information source"@en ;
+    rdfs:comment "The person from whom the reported information originated. Recorded separately from the person who transmitted it."@en ;
+    rdfs:domain hds:Incident ; rdfs:range hds:Person .
+hds:hasWitness a owl:ObjectProperty ;
+    rdfs:label "has witness"@en ;
+    rdfs:comment "A person who directly observed or experienced the incident, or a relevant part of it."@en ;
+    rdfs:domain hds:Incident ; rdfs:range hds:Person .
+hds:basisOfKnowledge a owl:DatatypeProperty ;
+    rdfs:label "basis of knowledge"@en ;
+    rdfs:comment "How a person knows what they report: direct observation, personal experience, received from another person or documentary source. It says nothing about whether the information is verified."@en ;
+    rdfs:domain hds:Person .
+
+# ---------------------------------------------------------------------------
+# Sensitivity of data instances (SafeVoice proposal, to align with an agreed privacy ontology)
+# A marking on a person or a location so that queries can withhold it. Close to dpv:SensitivePersonalData.
+# ---------------------------------------------------------------------------
+hds:sensitivityScheme a skos:ConceptScheme ;
+    dcterms:title "HDS sensitivity of data instances"@en ;
+    skos:hasTopConcept hds:SensitiveDataInstance, hds:ClassifiedPrivacySensitiveDataInstance .
+hds:SensitiveDataInstance a skos:Concept ;
+    skos:prefLabel "Sensitive data instance"@en ;
+    skos:definition "A specific piece of data, for example a name or address, that can identify or endanger a person and should be handled with care."@en ;
+    skos:closeMatch dpv:SensitivePersonalData ;
+    skos:inScheme hds:sensitivityScheme .
+hds:ClassifiedPrivacySensitiveDataInstance a skos:Concept ;
+    skos:prefLabel "Classified privacy sensitive data instance"@en ;
+    skos:definition "A sensitive data instance that has been classified as privacy sensitive by an authorised person and must be withheld from queries unless access is granted."@en ;
+    skos:broader hds:SensitiveDataInstance ;
+    skos:inScheme hds:sensitivityScheme .
+hds:sensitivity a owl:ObjectProperty ;
+    rdfs:label "sensitivity"@en ;
+    rdfs:comment "The sensitivity marking of a data instance (a person or a location). Values come from hds:sensitivityScheme."@en ;
+    rdfs:seeAlso hds:confidentiality .
+
+# ---------------------------------------------------------------------------
+# Incident properties (SafeVoice proposal). Map them to domains with hds:applicableProperty.
+# ---------------------------------------------------------------------------
+hds:reportedAt a owl:DatatypeProperty ;
+    rdfs:label "reported at"@en ;
+    rdfs:comment "When the incident was reported. A date (xsd:date) or a date and time (xsd:dateTime). This is not the time of the incident (schema:startDate) and not the time the record was generated (dcterms:created); it can differ from both."@en ;
+    rdfs:domain hds:Incident .
+hds:InformationSource a owl:Class ;
+    rdfs:label "Channel of information"@en ;
+    rdfs:comment "The channel through which information about an incident was obtained, for example a phone conversation. Not a person: see hds:hasInformationSource for the person the information originates from. An incident can have several."@en .
+hds:IncidentCharacteristic a owl:Class ;
+    rdfs:label "Incident characteristic"@en ;
+    rdfs:comment "One controlled term that describes what happened, for example abduction or ransom payment."@en .
+hds:VictimDescriptor a owl:Class ;
+    rdfs:label "Victim descriptor"@en ;
+    rdfs:comment "One controlled term that describes who the victims are, for example refugee or family with infants."@en .
+hds:Journey a owl:Class ;
+    rdfs:label "Journey"@en ;
+    rdfs:comment "The journey on which an incident is reported, with a free text description. Its places are location assertions that point to it with hds:associatedEventOrStage."@en .
+hds:informationSource a owl:ObjectProperty ;
+    rdfs:label "channel of information"@en ;
+    rdfs:comment "Links an incident to a channel of information. The name is kept for compatibility; it does not mean a person."@en ;
+    rdfs:domain hds:Incident ; rdfs:range hds:InformationSource .
+hds:incidentCharacteristic a owl:ObjectProperty ;
+    rdfs:label "incident characteristic"@en ;
+    rdfs:domain hds:Incident ; rdfs:range hds:IncidentCharacteristic .
+hds:victimDescriptor a owl:ObjectProperty ;
+    rdfs:label "victim descriptor"@en ;
+    rdfs:domain hds:Incident ; rdfs:range hds:VictimDescriptor .
+hds:hasJourney a owl:ObjectProperty ;
+    rdfs:label "has journey"@en ;
+    rdfs:domain hds:Incident ; rdfs:range hds:Journey .
+hds:sourceType a owl:DatatypeProperty ;
+    rdfs:label "channel type"@en ;
+    rdfs:comment "Controlled term: WhatsApp, phone conversation, personal meeting, from another source or other (describe it)."@en .
+hds:characteristic a owl:DatatypeProperty ;
+    rdfs:label "characteristic"@en .
+hds:victimCategory a owl:DatatypeProperty ;
+    rdfs:label "victim category"@en .
+
+# ---------------------------------------------------------------------------
+# Location assertions (specification "Incident geographical context", sections 9 and 10)
+# One repeatable resource per location with its role (category), so the same place can be used in
+# different roles without losing the meaning of the relationship. Address parts and coordinates reuse
+# Schema.org (addressCountry, addressRegion, addressLocality, streetAddress, latitude, longitude);
+# the place as reported goes in dcterms:description.
+# ---------------------------------------------------------------------------
+hds:LocationAssertion a owl:Class ;
+    rdfs:label "Location assertion"@en ;
+    rdfs:comment "A place in a certain role in an incident report, for example the last place of departure or the incident location."@en ;
+    rdfs:subClassOf dcterms:Location .
+hds:hasLocation a owl:ObjectProperty ;
+    rdfs:label "has location"@en ;
+    rdfs:subPropertyOf schema:location ;
+    rdfs:domain hds:Incident ; rdfs:range hds:LocationAssertion .
+hds:locationType a owl:ObjectProperty ;
+    rdfs:label "location type"@en ;
+    rdfs:comment "The category (role) of the location. A concept of hds:locationCategoryScheme."@en ;
+    rdfs:domain hds:LocationAssertion .
+hds:standardisedLocation a owl:DatatypeProperty ;
+    rdfs:label "standardised location"@en ;
+    rdfs:comment "A standardised place identifier or preferred geographical name, where available."@en ;
+    rdfs:domain hds:LocationAssertion .
+hds:locationPrecision a owl:DatatypeProperty ;
+    rdfs:label "location precision"@en ;
+    rdfs:comment "Level of geographical precision available. Do not imply street-level precision when only a broader area is known."@en ;
+    rdfs:domain hds:LocationAssertion .
+hds:locationStatus a owl:DatatypeProperty ;
+    rdfs:label "location status"@en ;
+    rdfs:comment "Confirmed, approximate, disputed, unknown or not reported. Unknown and not reported are different states."@en ;
+    rdfs:domain hds:LocationAssertion .
+hds:associatedWith a owl:ObjectProperty ;
+    rdfs:label "associated person or group"@en ;
+    rdfs:domain hds:LocationAssertion ; rdfs:range prov:Agent .
+hds:associatedEventOrStage a owl:ObjectProperty ;
+    rdfs:label "associated event or stage"@en ;
+    rdfs:comment "The incident, sub-event or journey stage the location relates to."@en ;
+    rdfs:domain hds:LocationAssertion .
+hds:validFrom a owl:DatatypeProperty ;
+    rdfs:label "valid from"@en ;
+    rdfs:comment "Start of the time the person or group was at the location, or the event occurred (date or date and time)."@en ;
+    rdfs:domain hds:LocationAssertion .
+hds:validUntil a owl:DatatypeProperty ;
+    rdfs:label "valid until"@en ;
+    rdfs:domain hds:LocationAssertion .
+hds:locationSource a owl:ObjectProperty ;
+    rdfs:label "source of location information"@en ;
+    rdfs:comment "The person the location information came from, linked to the provenance roles."@en ;
+    rdfs:domain hds:LocationAssertion ; rdfs:range hds:Person .
+hds:shelterType a owl:DatatypeProperty ;
+    rdfs:label "shelter type"@en ;
+    rdfs:comment "Nature of the shelter at a location where people are held or stay, for example refugee camp, police station or prison."@en .
+hds:shelterDescription a owl:DatatypeProperty ;
+    rdfs:label "shelter description"@en .
+
+# ---------------------------------------------------------------------------
+# Location categories (specification "Incident geographical context", section 8)
+# The category of a location is a role in the report, kept separate from the place itself.
+# ---------------------------------------------------------------------------
+hds:locationCategoryScheme a skos:ConceptScheme ;
+    dcterms:title "HDS location categories"@en ;
+    dcterms:description "Roles a geographical place can have in an incident report. The same place may have more than one role."@en ;
+    skos:hasTopConcept hds:locationGroupA, hds:locationGroupB, hds:locationGroupC, hds:locationGroupD, hds:locationGroupE .
+
+hds:locationGroupA a skos:Concept ;
+    skos:prefLabel "Personal geographical background"@en ;
+    skos:inScheme hds:locationCategoryScheme ;
+    skos:topConceptOf hds:locationCategoryScheme .
+
+hds:birthPlace a skos:Concept ;
+    skos:prefLabel "Place of birth"@en ;
+    skos:notation "birthPlace" ;
+    skos:definition "The geographical location where the person was born."@en ;
+    skos:broader hds:locationGroupA ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:lastPlaceOfSettlement a skos:Concept ;
+    skos:prefLabel "Last place of settlement"@en ;
+    skos:notation "lastPlaceOfSettlement" ;
+    skos:definition "The last known location where the person or group was settled or habitually residing before the movement associated with the incident."@en ;
+    skos:broader hds:locationGroupA ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:previousPlaceOfResidence a skos:Concept ;
+    skos:prefLabel "Previous place of residence"@en ;
+    skos:notation "previousPlaceOfResidence" ;
+    skos:definition "An earlier location where the person or group lived, where relevant to their background or movements."@en ;
+    skos:broader hds:locationGroupA ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:nationalityCountry a skos:Concept ;
+    skos:prefLabel "Country of nationality or citizenship"@en ;
+    skos:notation "nationalityCountry" ;
+    skos:definition "The country or jurisdiction of nationality or citizenship. A jurisdictional attribute: not equivalent to place of birth, origin or residence."@en ;
+    skos:broader hds:locationGroupA ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:locationGroupB a skos:Concept ;
+    skos:prefLabel "Movement and journey locations"@en ;
+    skos:inScheme hds:locationCategoryScheme ;
+    skos:topConceptOf hds:locationCategoryScheme .
+
+hds:lastPlaceOfDeparture a skos:Concept ;
+    skos:prefLabel "Last place of departure"@en ;
+    skos:notation "lastPlaceOfDeparture" ;
+    skos:definition "The last location from which the person or group departed before the incident."@en ;
+    skos:broader hds:locationGroupB ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:journeyOrigin a skos:Concept ;
+    skos:prefLabel "Journey origin"@en ;
+    skos:notation "journeyOrigin" ;
+    skos:definition "The location from which the journey relevant to the incident began."@en ;
+    skos:broader hds:locationGroupB ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:transitLocation a skos:Concept ;
+    skos:prefLabel "Transit location"@en ;
+    skos:notation "transitLocation" ;
+    skos:definition "A location through which the person or group passed while travelling towards a destination."@en ;
+    skos:broader hds:locationGroupB ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:intermediateStop a skos:Concept ;
+    skos:prefLabel "Intermediate stop"@en ;
+    skos:notation "intermediateStop" ;
+    skos:definition "A location where the person or group temporarily stopped during the journey, voluntarily or not."@en ;
+    skos:broader hds:locationGroupB ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:borderCrossingLocation a skos:Concept ;
+    skos:prefLabel "Border crossing location"@en ;
+    skos:notation "borderCrossingLocation" ;
+    skos:definition "Where the person or group crossed, attempted to cross, or was prevented from crossing a border."@en ;
+    skos:broader hds:locationGroupB ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:embarkationLocation a skos:Concept ;
+    skos:prefLabel "Point of embarkation"@en ;
+    skos:notation "embarkationLocation" ;
+    skos:definition "Where the person or group boarded a vessel, aircraft or other transport relevant to the incident."@en ;
+    skos:broader hds:locationGroupB ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:disembarkationLocation a skos:Concept ;
+    skos:prefLabel "Point of disembarkation"@en ;
+    skos:notation "disembarkationLocation" ;
+    skos:definition "Where the person or group left a vessel, aircraft or other transport relevant to the incident."@en ;
+    skos:broader hds:locationGroupB ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:intendedDestination a skos:Concept ;
+    skos:prefLabel "Intended destination"@en ;
+    skos:notation "intendedDestination" ;
+    skos:definition "The location the person or group intended to reach, as understood before the incident."@en ;
+    skos:broader hds:locationGroupB ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:alternativeDestination a skos:Concept ;
+    skos:prefLabel "Alternative or secondary destination"@en ;
+    skos:notation "alternativeDestination" ;
+    skos:definition "Another destination the person or group had considered or intended to reach before the incident."@en ;
+    skos:broader hds:locationGroupB ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:locationGroupC a skos:Concept ;
+    skos:prefLabel "Incident and event locations"@en ;
+    skos:inScheme hds:locationCategoryScheme ;
+    skos:topConceptOf hds:locationCategoryScheme .
+
+hds:incidentLocation a skos:Concept ;
+    skos:prefLabel "Incident location"@en ;
+    skos:notation "incidentLocation" ;
+    skos:definition "Where the incident took place. Where it unfolds across several places, record each relevant location."@en ;
+    skos:broader hds:locationGroupC ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:interceptionLocation a skos:Concept ;
+    skos:prefLabel "Point of interception"@en ;
+    skos:notation "interceptionLocation" ;
+    skos:definition "Where the person or group was intercepted, stopped or apprehended."@en ;
+    skos:broader hds:locationGroupC ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:abductionLocation a skos:Concept ;
+    skos:prefLabel "Point of abduction"@en ;
+    skos:notation "abductionLocation" ;
+    skos:definition "Where the person or group was abducted or forcibly taken, if distinguishable from the incident location."@en ;
+    skos:broader hds:locationGroupC ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:transferLocation a skos:Concept ;
+    skos:prefLabel "Point of transfer or handover"@en ;
+    skos:notation "transferLocation" ;
+    skos:definition "Where the person or group was handed over or moved between individuals, groups, organisations or authorities."@en ;
+    skos:broader hds:locationGroupC ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:detentionLocation a skos:Concept ;
+    skos:prefLabel "Point of detention or captivity"@en ;
+    skos:notation "detentionLocation" ;
+    skos:definition "Where the person or group was held in detention, confinement or captivity."@en ;
+    skos:broader hds:locationGroupC ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:escapeLocation a skos:Concept ;
+    skos:prefLabel "Point of escape"@en ;
+    skos:notation "escapeLocation" ;
+    skos:definition "The location from which the person or group escaped."@en ;
+    skos:broader hds:locationGroupC ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:rescueOrReleaseLocation a skos:Concept ;
+    skos:prefLabel "Point of rescue or release"@en ;
+    skos:notation "rescueOrReleaseLocation" ;
+    skos:definition "Where the person or group was rescued, released or otherwise regained their freedom."@en ;
+    skos:broader hds:locationGroupC ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:discoveryOrRecoveryLocation a skos:Concept ;
+    skos:prefLabel "Location of discovery or recovery"@en ;
+    skos:notation "discoveryOrRecoveryLocation" ;
+    skos:definition "Where a person, body, group or relevant object was found or recovered, if different from the incident location."@en ;
+    skos:broader hds:locationGroupC ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:injuryOrTreatmentLocation a skos:Concept ;
+    skos:prefLabel "Location of injury or treatment"@en ;
+    skos:notation "injuryOrTreatmentLocation" ;
+    skos:definition "Where an injury or other consequence of the incident occurred, was identified or was treated."@en ;
+    skos:broader hds:locationGroupC ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:locationGroupD a skos:Concept ;
+    skos:prefLabel "Post-incident and outcome locations"@en ;
+    skos:inScheme hds:locationCategoryScheme ;
+    skos:topConceptOf hds:locationCategoryScheme .
+
+hds:arrivalLocation a skos:Concept ;
+    skos:prefLabel "Place of arrival"@en ;
+    skos:notation "arrivalLocation" ;
+    skos:definition "Where the person or group arrived after the incident or the relevant journey, whether or not intended."@en ;
+    skos:broader hds:locationGroupD ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:subsequentResidence a skos:Concept ;
+    skos:prefLabel "Place of subsequent residence"@en ;
+    skos:notation "subsequentResidence" ;
+    skos:definition "Where the person or group resided after the incident."@en ;
+    skos:broader hds:locationGroupD ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:referralOrReceptionLocation a skos:Concept ;
+    skos:prefLabel "Place of referral or reception"@en ;
+    skos:notation "referralOrReceptionLocation" ;
+    skos:definition "A facility or organisation to which the person or group was referred or by which they were received after the incident."@en ;
+    skos:broader hds:locationGroupD ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:burialOrMemorialLocation a skos:Concept ;
+    skos:prefLabel "Place of burial or memorial"@en ;
+    skos:notation "burialOrMemorialLocation" ;
+    skos:definition "The location of burial, interment or a memorial."@en ;
+    skos:broader hds:locationGroupD ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:locationGroupE a skos:Concept ;
+    skos:prefLabel "Reporting and information-provenance locations"@en ;
+    skos:inScheme hds:locationCategoryScheme ;
+    skos:topConceptOf hds:locationCategoryScheme .
+
+hds:reportingLocation a skos:Concept ;
+    skos:prefLabel "Location where the report was made"@en ;
+    skos:notation "reportingLocation" ;
+    skos:definition "Where the incident was reported or the information was communicated by the reporter."@en ;
+    skos:broader hds:locationGroupE ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:reportDetentionLocation a skos:Concept ;
+    skos:prefLabel "Detention location at the time of the report"@en ;
+    skos:notation "reportDetentionLocation" ;
+    skos:definition "Where the victims were held at the time the report was made. Proposed by SafeVoice to separate the place of the report from the place of detention; to be confirmed."@en ;
+    skos:broader hds:locationGroupE ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:informationObtainedLocation a skos:Concept ;
+    skos:prefLabel "Location where the information was obtained"@en ;
+    skos:notation "informationObtainedLocation" ;
+    skos:definition "Where the reporter or information source obtained the information, if relevant and known."@en ;
+    skos:broader hds:locationGroupE ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:recordCreationLocation a skos:Concept ;
+    skos:prefLabel "Location where the record was created"@en ;
+    skos:notation "recordCreationLocation" ;
+    skos:definition "The location or organisational site where the incident record was formally created or authored."@en ;
+    skos:broader hds:locationGroupE ;
+    skos:inScheme hds:locationCategoryScheme .
+
+hds:dataEntryLocation a skos:Concept ;
+    skos:prefLabel "Location where the record was entered"@en ;
+    skos:notation "dataEntryLocation" ;
+    skos:definition "The location or organisational site from which the data entry operator entered the information into the system."@en ;
+    skos:broader hds:locationGroupE ;
+    skos:inScheme hds:locationCategoryScheme .
+
+# ---------------------------------------------------------------------------
+# Groups of people (SafeVoice proposal)
+# ---------------------------------------------------------------------------
+hds:VictimGroup a owl:Class ;
+    rdfs:label "Victim group"@en ;
+    rdfs:comment "The group of victims an incident is about. Use hds:actorType \"victim\"."@en ;
+    rdfs:subClassOf prov:Agent .
+hds:PerpetratorGroup a owl:Class ;
+    rdfs:label "Perpetrator group"@en ;
+    rdfs:comment "All perpetrators of an incident, with one free text description. Members are hds:Perpetrator resources linked with dcterms:isPartOf. Use hds:actorType \"perpetrator\"."@en ;
+    rdfs:subClassOf prov:Agent .
+hds:Perpetrator a owl:Class ;
+    rdfs:label "Perpetrator"@en ;
+    rdfs:comment "One kind of perpetrator, for example police or transporters, optionally with a nationality."@en ;
+    rdfs:subClassOf prov:Agent .
+hds:groupSize a owl:DatatypeProperty ; rdfs:label "number of people in the group"@en ;
+    rdfs:comment "Size of a victim group. When an incident has one victim group, hds:victimCount has the same value. The gender counts may not add up to more than this number (checked by the application)."@en .
+hds:maleCount a owl:DatatypeProperty ; rdfs:label "number of males"@en .
+hds:femaleCount a owl:DatatypeProperty ; rdfs:label "number of females"@en .
+hds:otherGenderCount a owl:DatatypeProperty ; rdfs:label "number of people of another gender"@en .
+hds:ageRange a owl:DatatypeProperty ;
+    rdfs:label "age range"@en ;
+    rdfs:comment "Controlled age range of people in the group. Repeatable."@en .
+hds:nationality a owl:DatatypeProperty ;
+    rdfs:label "nationality"@en ;
+    rdfs:comment "Nationality of a person or group. Repeatable for a group."@en .
+hds:perpetratorCategory a owl:DatatypeProperty ;
+    rdfs:label "perpetrator category"@en .

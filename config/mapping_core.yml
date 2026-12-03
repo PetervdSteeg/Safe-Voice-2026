@@ -3,104 +3,181 @@
 # when the shared CDM changes (tests/test_hds_mapping.py fails if a term outside the CDM is added).
 # Everything else (identifiers, coordinates, provenance, SafeVoice terms) is in mapping_application.yml.
 #
+# Structure of one submitted record (input schema of the professor and Liam):
+#   Record --describesIncident--> Incident   (topics are a SafeVoice extension: see mapping_application.yml)
+#   Record --enteredBy / authoredBy--> agents (data entry operator, record author)
+#   Incident --> channels of information, characteristics, victim descriptors (one node per chosen option),
+#                persons in the provenance roles (reportedBy, hasInformationSource, hasWitness),
+#                location assertions (one node per place, with its category), journey, victim group, perpetrators.
+# Multi-select fields are lists in the flat data; "foreach" repeats a line or a mapping per list item.
+#
 # Not written yet, because no value has been agreed: hds:confidentiality, hds:status.
 # Not collected: hds:casualties (applies to human trafficking), hds:outcome, hds:weaponsUsed.
 
-# Column lists below are reused with YAML anchors (&name / *name).
 x-columns:
-  departure: &departure_cols
-    - data_incident_departure_country
-    - data_incident_departure_state
-    - data_incident_departure_town
-    - data_incident_departure_village
-    - data_incident_departure_latitude
-    - data_incident_departure_longitude
-    - data_incident_departure_name
-    - data_incident_departure_type
-    - data_incident_departure_description
-    - data_incident_departure_date
-  destination: &destination_cols
-    - data_incident_destination_country
-    - data_incident_destination_state
-    - data_incident_destination_town
-    - data_incident_destination_village
-    - data_incident_destination_latitude
-    - data_incident_destination_longitude
-    - data_incident_destination_name
-    - data_incident_destination_type
-    - data_incident_destination_description
-    - data_incident_destination_date
-  victim: &victim_cols
-    - data_victim_number_of_victims
-    - data_victim_nationality
-    - data_victim_gender
-    - data_victim_age
-    - data_victim_situation
-    - data_victim_description
-    - data_victim_current_location_country
-    - data_victim_current_location_state
-    - data_victim_current_location_town
-    - data_victim_current_location_village
-    - data_victim_current_location_latitude
-    - data_victim_current_location_longitude
-  trafficker: &trafficker_cols
-    - data_trafficker_number_of_traffickers
-    - data_trafficker_name
-    - data_trafficker_nationality
-    - data_trafficker_description
+  journey: &journey_cols
+    - data_journey_description
+  victims: &victim_cols
+    - data_victims_group_size
+    - data_victims_male_count
+    - data_victims_female_count
+    - data_victims_other_gender_count
+    - data_victims_age_ranges
+    - data_victims_nationalities
+    - data_victims_description
+  perpetrators: &perpetrator_cols
+    - data_perpetrators_categories
+    - data_perpetrators_description
 
 mappings:
 
-  # 1. The incident: one hds:Incident per submitted record
+  # 1. Record: metadata only (number, version, time, who entered it, who authored it)
+  record_core:
+    s: ex:record_$(data_record_record_id)
+    po:
+      - [a, hds:Record]
+      - [hds:recordNumber, $(data_record_record_number), xsd:integer]
+      - [hds:recordVersion, $(data_record_record_version), xsd:integer]
+      - [dcterms:created, $(data_record_date_recorded), xsd:dateTime]
+      - [hds:enteredBy, ex:agent_$(data_record_source_id)]
+      - [hds:authoredBy, ex:agent_$(data_record_author_id)]
+      - [hds:describesIncident, ex:incident_$(data_record_record_id)]
+
+  # 2. The incident: one hds:Incident per submitted record
   incident_core:
     s: ex:incident_$(data_record_record_id)
     po:
       - [a, hds:Incident]
-      - [rdfs:label, $(data_record_title)]
-      - [dcterms:description, $(data_record_narrative)]
-      - [schema:startDate, $(data_incident_departure_date), xsd:dateTime]
-      - [schema:endDate, $(data_incident_destination_date), xsd:dateTime]
-      - [hds:victimCount, $(data_victim_number_of_victims), xsd:integer]
-      - [hds:reportedBy, ex:agent_$(data_record_source_id)]
-      - {p: hds:involves, o: "ex:victim_$(data_victim_victim_id)", when_any: *victim_cols}
-      - {p: hds:involves, o: "ex:trafficker_$(data_trafficker_trafficker_id)", when_any: *trafficker_cols}
-      - {p: "schema:location", o: "ex:departure_place_$(data_record_record_id)", when_any: *departure_cols}
-      - {p: "schema:location", o: "ex:destination_place_$(data_record_record_id)", when_any: *destination_cols}
+      - [dcterms:description, $(data_incident_description)]
+      - [hds:reportedAt, $(data_incident_reported_at), xsd:dateTime]
+      - [hds:reportedAt, $(data_incident_reported_date), xsd:date]
+      - [hds:victimCount, $(data_victims_group_size), xsd:integer]
+      - {p: hds:incidentDomain, o: "hds:$(item)", foreach: data_incident_domains}
+      - {p: hds:informationSource, o: "ex:source_$(data_record_record_id)_$(n)", foreach: data_incident_sources}
+      - {p: hds:incidentCharacteristic, o: "ex:characteristic_$(data_record_record_id)_$(n)", foreach: data_incident_types}
+      - {p: hds:victimDescriptor, o: "ex:victimdescriptor_$(data_record_record_id)_$(n)", foreach: data_incident_victim_descriptions}
+      - {p: hds:reportedBy, o: "ex:reporter_$(data_record_record_id)_$(n)", foreach: data_incident_reporters}
+      - {p: hds:hasInformationSource, o: "ex:infosource_$(data_record_record_id)_$(n)", foreach: data_incident_source_persons}
+      - {p: hds:hasWitness, o: "ex:witness_$(data_record_record_id)_$(n)", foreach: data_incident_witnesses}
+      - {p: hds:hasLocation, o: "ex:loc_$(data_record_record_id)_$(n)", foreach: data_incident_locations}
+      - {p: hds:hasJourney, o: "ex:journey_$(data_record_record_id)", when_any: *journey_cols}
+      - {p: hds:involves, o: "ex:victims_$(data_record_record_id)", when_any: *victim_cols}
+      - {p: hds:involves, o: "ex:perpetrators_$(data_record_record_id)", when_any: *perpetrator_cols}
 
-  # 2. Who reported it: the logged-in user (replaces the old constant ex:EEPA)
-  reporter_agent:
+  # 3. The agents: the logged-in user (data entry operator). The record author is the same user unless an
+  # alias was entered; then it is a separate person node (see author_person).
+  entry_agent:
     s: ex:agent_$(data_record_source_id)
     po:
       - [a, prov:Agent]
 
-  # 3. People involved
-  victim_agent:
-    s: ex:victim_$(data_victim_victim_id)
+  author_person:
+    s: ex:agent_$(data_record_author_id)
+    when_any: [data_record_author_alias]
+    po:
+      - [a, hds:Person]
+      - [dcterms:description, $(data_record_author_alias)]
+      - [hds:sensitivity, hds:$(data_record_author_sensitivity)]
+
+  # 4. Persons in the provenance roles. An alias or description, how they know it, and a sensitivity marking.
+  incident_reporter:
+    s: ex:reporter_$(data_record_record_id)_$(n)
+    foreach: data_incident_reporters
+    po: &person_po
+      - [a, hds:Person]
+      - [dcterms:description, $(item.alias)]
+      - [hds:basisOfKnowledge, $(item.basis)]
+      - [hds:sensitivity, hds:$(item.sensitivity)]
+
+  information_source_person:
+    s: ex:infosource_$(data_record_record_id)_$(n)
+    foreach: data_incident_source_persons
+    po: *person_po
+
+  incident_witness:
+    s: ex:witness_$(data_record_record_id)_$(n)
+    foreach: data_incident_witnesses
+    po: *person_po
+
+  # 5. One node per chosen option, with the optional free text detail
+  information_source:
+    s: ex:source_$(data_record_record_id)_$(n)
+    foreach: data_incident_sources
+    po:
+      - [a, hds:InformationSource]
+      - [hds:sourceType, $(item.type)]
+      - [dcterms:description, $(item.detail)]
+
+  incident_characteristic:
+    s: ex:characteristic_$(data_record_record_id)_$(n)
+    foreach: data_incident_types
+    po:
+      - [a, hds:IncidentCharacteristic]
+      - [hds:characteristic, $(item.type)]
+      - [dcterms:description, $(item.detail)]
+
+  victim_descriptor:
+    s: ex:victimdescriptor_$(data_record_record_id)_$(n)
+    foreach: data_incident_victim_descriptions
+    po:
+      - [a, hds:VictimDescriptor]
+      - [hds:victimCategory, $(item.type)]
+      - [dcterms:description, $(item.detail)]
+
+  # 6. Location assertions: one node per place, with its category (last place of departure, incident location,
+  # detention location, reporting location, report detention location), precision, status and shelter.
+  # The address parts and coordinates are in mapping_application.yml (Schema.org).
+  location_assertion:
+    s: ex:loc_$(data_record_record_id)_$(n)
+    foreach: data_incident_locations
+    po:
+      - [a, hds:LocationAssertion]
+      - [hds:locationType, hds:$(item.type)]
+      - [hds:locationPrecision, $(item.precision)]
+      - [hds:locationStatus, $(item.status)]
+      - [hds:shelterType, $(item.shelter_type)]
+      - [hds:shelterDescription, $(item.shelter_description)]
+      - [hds:sensitivity, hds:$(item.sensitivity)]
+      - [hds:associatedEventOrStage, ex:incident_$(data_record_record_id)]
+
+  # 7. The journey: a free text description (its places are location assertions of the incident)
+  journey_core:
+    s: ex:journey_$(data_record_record_id)
+    when_any: *journey_cols
+    po:
+      - [a, hds:Journey]
+      - [dcterms:description, $(data_journey_description)]
+
+  # 8. The group of victims, and the perpetrators
+  victim_group:
+    s: ex:victims_$(data_record_record_id)
     when_any: *victim_cols
     po:
-      - [a, prov:Agent]
+      - [a, hds:VictimGroup]
       - [hds:actorType, victim]
+      - [hds:groupSize, $(data_victims_group_size), xsd:integer]
+      - [hds:maleCount, $(data_victims_male_count), xsd:integer]
+      - [hds:femaleCount, $(data_victims_female_count), xsd:integer]
+      - [hds:otherGenderCount, $(data_victims_other_gender_count), xsd:integer]
+      - {p: hds:ageRange, o: "$(item)", foreach: data_victims_age_ranges}
+      - {p: hds:nationality, o: "$(item)", foreach: data_victims_nationalities}
+      - [dcterms:description, $(data_victims_description)]
 
-  trafficker_agent:
-    s: ex:trafficker_$(data_trafficker_trafficker_id)
-    when_any: *trafficker_cols
+  perpetrator_group:
+    s: ex:perpetrators_$(data_record_record_id)
+    when_any: *perpetrator_cols
     po:
-      - [a, prov:Agent]
-      - [hds:actorType, trafficker]
-      - [foaf:name, $(data_trafficker_name)]
+      - [a, hds:PerpetratorGroup]
+      - [hds:actorType, perpetrator]
+      - [dcterms:description, $(data_perpetrators_description)]
 
-  # 4. Places (departure and destination); the CDM only gives a Location a label.
-  # Only created when the record has data for them.
-  departure_place_core:
-    s: ex:departure_place_$(data_record_record_id)
-    when_any: *departure_cols
+  perpetrator:
+    s: ex:perpetrator_$(data_record_record_id)_$(n)
+    foreach: data_perpetrators_categories
     po:
-      - [a, dcterms:Location]
-      - [rdfs:label, $(data_incident_departure_name)]
-
-  destination_place_core:
-    s: ex:destination_place_$(data_record_record_id)
-    when_any: *destination_cols
-    po:
-      - [a, dcterms:Location]
-      - [rdfs:label, $(data_incident_destination_name)]
+      - [a, hds:Perpetrator]
+      - [hds:actorType, perpetrator]
+      - [hds:perpetratorCategory, $(item.category)]
+      - [hds:nationality, $(item.nationality)]
+      - [hds:sensitivity, hds:$(item.sensitivity)]
+      - [dcterms:isPartOf, ex:perpetrators_$(data_record_record_id)]

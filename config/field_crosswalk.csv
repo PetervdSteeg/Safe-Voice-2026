@@ -1,54 +1,42 @@
 ﻿group,field,flat_column,origin,old_form,new_form,decision,rdf_scope,rdf_predicates,notes
-Record,record_id,data_record_record_id,generated,typed,no,GENERATE server-side,mapped,incident_core: (node name) | incident_core: schema:location | departure_place_core: (node name) | destination_place_core: (node name) | incident_trafficking: (node name) | incident_trafficking: prov:wasGeneratedBy | incident_trafficking: cdm:recordId | incident_trafficking: cdm:departureLocation | incident_trafficking: cdm:destinationLocation | incident_trafficking: schema:mainEntityOfPage | victim_details: cdm:currentLocation | victim_current_place: (node name) | departure_place_details: (node name) | destination_place_details: (node name) | publication_mapping: (node name) | publication_mapping: schema:identifier | transformation_activity: (node name) | transformation_activity: prov:generated,Today a typed text box. The new app already creates IDs like R-0137; use one scheme for the whole pipeline (see P3-6 uniqueness).
-Record,source_id,data_record_source_id,from login,typed in sidebar,no,GENERATE: take from logged-in user,mapped,incident_core: hds:reportedBy | reporter_agent: (node name) | reporter_details: (node name) | reporter_details: dcterms:identifier | transformation_activity: prov:wasAssociatedWith,Mapped in P4 (HDS core and application mapping).
-Record,topic_id,data_record_topic_id,from topic,n/a,implicit,NEW field,mapped,incident_trafficking: dcterms:isPartOf | report_topic: (node name) | report_topic: dcterms:identifier,Mapped in P4 (HDS core and application mapping).
-Record,title,data_record_title,user,n/a,yes,NEW field,mapped,incident_core: rdfs:label,Record name; proposed schema:name.
-Record,narrative,data_record_narrative,user,n/a,yes,NEW field,mapped,incident_core: dcterms:description,Free text; proposed schema:description. Privacy review needed (P5-2).
-Record,date_received,data_record_date_received,user,yes,no,RESTORE in form,mapped,incident_trafficking: cdm:dateReceived,
-Record,date_recorded,data_record_date_recorded,generated,"form only, NOT in payload",no,GENERATE: set to submission time,mapped,incident_trafficking: cdm:dateRecorded,"Old form asked for it but never put it in the JSON, so it never reached the CDM. Make it automatic."
-Record,report_language,data_record_report_language,user,no,no,DECIDE: add a language dropdown?,mapped,incident_trafficking: schema:inLanguage,"In the CDM (en; ti) but in no form, no JSON and no YAML."
-Record,corrects,data_record_corrects,from correction flow,n/a,implicit,NEW field,mapped,incident_trafficking: prov:wasRevisionOf,Mapped in P4 (HDS core and application mapping).
-Record,correction_reason,data_record_correction_reason,user,n/a,yes,NEW field,mapped,incident_trafficking: cdm:correctionReason,Mapped in P4 (HDS core and application mapping).
-Victim,victim_id,data_victim_victim_id,generated,typed,no,GENERATE server-side,mapped,incident_core: hds:involves | victim_agent: (node name) | victim_details: (node name) | victim_details: schema:identifier,Name of the victim node in RDF. Generated per record.
-Victim,number_of_victims,data_victim_number_of_victims,user,yes,yes,KEEP,mapped,incident_core: hds:victimCount,
-Victim,nationality,data_victim_nationality,user,yes,yes,KEEP,mapped,victim_details: schema:nationality,
-Victim,gender,data_victim_gender,user,yes,yes,KEEP,mapped,victim_details: schema:gender,
-Victim,age,data_victim_age,user,yes,yes,KEEP,mapped,victim_details: cdm:age,
-Victim,situation,data_victim_situation,user,yes,yes,KEEP,mapped,victim_details: cdm:situation,
-Victim,description,data_victim_description,user,yes,no,RESTORE in form,mapped,victim_details: schema:description,Free text; privacy review (P5-2).
-Victim current location,country,data_victim_current_location_country,user,yes,no,RESTORE in form,mapped,victim_current_place: schema:addressCountry,"Restore for all topics (decision: add everywhere, hide per topic later)."
-Victim current location,state,data_victim_current_location_state,user,yes,no,RESTORE in form,mapped,victim_current_place: schema:addressRegion,"Restore for all topics (decision: add everywhere, hide per topic later)."
-Victim current location,town,data_victim_current_location_town,user,yes,no,RESTORE in form,mapped,victim_current_place: schema:addressLocality,"Restore for all topics (decision: add everywhere, hide per topic later)."
-Victim current location,village,data_victim_current_location_village,user,yes,no,RESTORE in form,mapped,victim_current_place: cdm:village,"Restore for all topics (decision: add everywhere, hide per topic later)."
-Victim current location,latitude,data_victim_current_location_latitude,user,yes,no,RESTORE in form,mapped,victim_current_place: schema:latitude,"Restore for all topics (decision: add everywhere, hide per topic later). Coordinate precision: P5-1."
-Victim current location,longitude,data_victim_current_location_longitude,user,yes,no,RESTORE in form,mapped,victim_current_place: schema:longitude,"Restore for all topics (decision: add everywhere, hide per topic later). Coordinate precision: P5-1."
-Incident,incident_id,data_incident_incident_id,generated,typed,no,GENERATE server-side,mapped,incident_trafficking: dcterms:identifier,
-Incident departure,country,data_incident_departure_country,user,yes,yes,KEEP,mapped,departure_place_details: schema:addressCountry,
-Incident departure,state,data_incident_departure_state,user,yes,no,RESTORE in form,mapped,departure_place_details: schema:addressRegion,
-Incident departure,town,data_incident_departure_town,user,yes,yes (merged with village),KEEP,mapped,departure_place_details: schema:addressLocality,New form merged town and village into one box; split again so village is its own field.
-Incident departure,village,data_incident_departure_village,user,yes,no,RESTORE in form,mapped,departure_place_details: cdm:village,
-Incident departure,latitude,data_incident_departure_latitude,user,yes,yes,KEEP,mapped,departure_place_details: schema:latitude,Precision rule: P5-1.
-Incident departure,longitude,data_incident_departure_longitude,user,yes,yes,KEEP,mapped,departure_place_details: schema:longitude,Precision rule: P5-1.
-Incident departure,name,data_incident_departure_name,user,departure only,no,RESTORE in form,mapped,departure_place_core: rdfs:label,
-Incident departure,type,data_incident_departure_type,user,yes,yes,KEEP,mapped,departure_place_details: cdm:locationType,"Mapped to cdm:locationType (was schema:description, which mixed it with the description)."
-Incident departure,description,data_incident_departure_description,user,yes,no,RESTORE in form,mapped,departure_place_details: dcterms:description,
-Incident departure,date,data_incident_departure_date,user,no,yes,NEW field,mapped,incident_core: schema:startDate | departure_place_details: cdm:departureDate,"Date of departure / arrival. New-form field, not in the CDM."
-Incident destination,country,data_incident_destination_country,user,yes,yes,KEEP,mapped,destination_place_details: schema:addressCountry,
-Incident destination,state,data_incident_destination_state,user,yes,no,RESTORE in form,mapped,destination_place_details: schema:addressRegion,
-Incident destination,town,data_incident_destination_town,user,yes,yes (merged with village),KEEP,mapped,destination_place_details: schema:addressLocality,New form merged town and village into one box; split again so village is its own field.
-Incident destination,village,data_incident_destination_village,user,yes,no,RESTORE in form,mapped,destination_place_details: cdm:village,
-Incident destination,latitude,data_incident_destination_latitude,user,yes,yes,KEEP,mapped,destination_place_details: schema:latitude,Precision rule: P5-1.
-Incident destination,longitude,data_incident_destination_longitude,user,yes,yes,KEEP,mapped,destination_place_details: schema:longitude,Precision rule: P5-1.
-Incident destination,name,data_incident_destination_name,user,departure only,no,NEW field,mapped,destination_place_core: rdfs:label,
-Incident destination,type,data_incident_destination_type,user,yes,yes,KEEP,mapped,destination_place_details: cdm:locationType,"Mapped to cdm:locationType (was schema:description, which mixed it with the description)."
-Incident destination,description,data_incident_destination_description,user,yes,no,RESTORE in form,mapped,destination_place_details: dcterms:description,
-Incident destination,date,data_incident_destination_date,user,no,yes,NEW field,mapped,incident_core: schema:endDate | destination_place_details: cdm:arrivalDate,"Date of departure / arrival. New-form field, not in the CDM."
-Trafficker,trafficker_id,data_trafficker_trafficker_id,generated,typed,no,GENERATE: one ID per record (not shared across records),mapped,incident_core: hds:involves | trafficker_agent: (node name) | trafficker_details: (node name) | trafficker_details: schema:identifier,DECIDE: linking the same trafficker across records is unreliable from free text; ask experts if they want it.
-Trafficker,number_of_traffickers,data_trafficker_number_of_traffickers,user,no,yes,NEW field,mapped,trafficker_details: cdm:numberOfTraffickers,DECIDE: one name/nationality/description describes the whole group; is that acceptable?
-Trafficker,name,data_trafficker_name,user,yes,yes,KEEP,mapped,trafficker_agent: foaf:name,
-Trafficker,nationality,data_trafficker_nationality,user,yes,yes,KEEP,mapped,trafficker_details: schema:nationality,
-Trafficker,description,data_trafficker_description,user,yes,yes,KEEP,mapped,trafficker_details: schema:description,Free text; privacy review (P5-2).
-Publication,name,data_publication_name,user,yes,yes,KEEP,mapped,publication_mapping: schema:name,
-Publication,link,data_publication_link,user,yes,yes,KEEP,mapped,publication_mapping: schema:url,
-Publication,date,data_publication_date,user,yes,yes,KEEP,mapped,publication_mapping: schema:datePublished,
-Corrections (CDM 'Updates' level),update_id / update_type / field_path / is_critical,(none),system,no,no,"DECIDE: replace CDM 'Updates' with the new corrects/reason model, or keep both?",deferred (P4),,CDM already has an Updates block that nothing uses.
+Record,record_id,data_record_record_id,generated,see legacy schema,no,GENERATE server-side,mapped,record_core: (node name) | record_core: hds:describesIncident | incident_core: (node name) | incident_core: hds:informationSource | incident_core: hds:incidentCharacteristic | incident_core: hds:victimDescriptor | incident_core: hds:reportedBy | incident_core: hds:hasInformationSource | incident_core: hds:hasWitness | incident_core: hds:hasLocation | incident_core: hds:hasJourney | incident_core: hds:involves | incident_reporter: (node name) | information_source_person: (node name) | incident_witness: (node name) | information_source: (node name) | incident_characteristic: (node name) | victim_descriptor: (node name) | location_assertion: (node name) | location_assertion: hds:associatedEventOrStage | journey_core: (node name) | victim_group: (node name) | perpetrator_group: (node name) | perpetrator: (node name) | perpetrator: dcterms:isPartOf | incident_trafficking: (node name) | incident_trafficking: prov:wasGeneratedBy | record_details: (node name) | record_details: dcterms:identifier | topic_details: cdm:hasRecord | location_details: (node name) | perpetrator_alias: (node name) | transformation_activity: (node name) | transformation_activity: prov:generated,
+Record,source_id,data_record_source_id,from login,see legacy schema,no,GENERATE: take from logged-in user,mapped,record_core: hds:enteredBy | entry_agent: (node name) | entry_agent_details: (node name) | entry_agent_details: dcterms:identifier | transformation_activity: prov:wasAssociatedWith,
+Record,author_id,data_record_author_id,generated,no,yes,"GENERATE: the logged-in user, or a separate author node when an alias is entered",mapped,record_core: hds:authoredBy | author_person: (node name),
+Record,author_alias,data_record_author_alias,user,no,yes,"optional: record author when it is not the logged-in user (alias or description, marked sensitive)",mapped,author_person: dcterms:description,
+Record,author_sensitivity,data_record_author_sensitivity,generated,no,yes,GENERATE: sensitivity marking of the author alias,mapped,author_person: hds:sensitivity,
+Record,topic_id,data_record_topic_id,from topic,see legacy schema,no,GENERATE from topic,mapped,topic_details: (node name) | topic_details: dcterms:identifier,
+Record,topic_title,data_record_topic_title,from topic,see legacy schema,no,GENERATE from topic (Topic name),mapped,topic_details: dcterms:title,
+Record,topic_description,data_record_topic_description,from topic,see legacy schema,no,"GENERATE from topic (Topic description, max 250 words)",mapped,topic_details: dcterms:description,
+Record,topic_number,data_record_topic_number,from topic,no,yes,GENERATE: next topic number (global succession),mapped,topic_details: cdm:topicNumber,
+Record,record_number,data_record_record_number,generated,see legacy schema,no,GENERATE: next succession number in the topic,mapped,record_core: hds:recordNumber,
+Record,record_version,data_record_record_version,generated,see legacy schema,no,"GENERATE: 1, or the corrected record's version + 1 (to confirm)",mapped,record_core: hds:recordVersion,
+Record,archive_string,data_record_archive_string,generated,no,yes,"GENERATE: TOPIC.RECORD.VERSION, three digits each",mapped,record_details: cdm:archiveString,
+Record,date_recorded,data_record_date_recorded,generated,see legacy schema,no,GENERATE: date and time of submission,mapped,record_core: dcterms:created,
+Record,corrects,data_record_corrects,generated,see legacy schema,no,correction link,mapped,incident_trafficking: prov:wasRevisionOf | record_details: prov:wasRevisionOf,
+Record,correction_reason,data_record_correction_reason,user,see legacy schema,yes,correction reason,mapped,incident_trafficking: cdm:correctionReason,
+Incident,incident_id,data_incident_incident_id,generated,see legacy schema,no,GENERATE,mapped,incident_trafficking: dcterms:identifier,
+Incident,reported_date,data_incident_reported_date,user,see legacy schema,yes,user input,mapped,incident_core: hds:reportedAt,"reported_date is set when no time was entered, reported_at when a time was entered"
+Incident,reported_at,data_incident_reported_at,user,see legacy schema,yes,user input,mapped,incident_core: hds:reportedAt,"reported_date is set when no time was entered, reported_at when a time was entered"
+Incident,sources,data_incident_sources,user,see legacy schema,yes,user input,mapped,incident_core: hds:informationSource | information_source: (node name),
+Incident,domains,data_incident_domains,user,see legacy schema,yes,user input,mapped,incident_core: hds:incidentDomain,
+Incident,types,data_incident_types,user,see legacy schema,yes,user input,mapped,incident_core: hds:incidentCharacteristic | incident_characteristic: (node name),
+Incident,description,data_incident_description,user,see legacy schema,yes,user input,mapped,incident_core: dcterms:description,
+Incident,victim_descriptions,data_incident_victim_descriptions,user,see legacy schema,yes,user input,mapped,incident_core: hds:victimDescriptor | victim_descriptor: (node name),
+Incident,reporters,data_incident_reporters,user,no,yes,"user input: incident reporters (alias or description, basis of knowledge)",mapped,incident_core: hds:reportedBy | incident_reporter: (node name),
+Incident,source_persons,data_incident_source_persons,user,no,yes,user input: persons the information originates from,mapped,incident_core: hds:hasInformationSource | information_source_person: (node name),
+Incident,witnesses,data_incident_witnesses,user,no,yes,user input: incident witnesses,mapped,incident_core: hds:hasWitness | incident_witness: (node name),
+Incident,locations,data_incident_locations,user,no,yes,"user input: location assertions (departure, incident, detention, reporting, report detention)",mapped,incident_core: hds:hasLocation | location_assertion: (node name) | location_details: (node name),
+Journey,description,data_journey_description,user,see legacy schema,yes,user input,mapped,journey_core: dcterms:description,
+Victims,group_size,data_victims_group_size,user,see legacy schema,yes,user input,mapped,incident_core: hds:victimCount | victim_group: hds:groupSize,
+Victims,male_count,data_victims_male_count,user,see legacy schema,yes,user input,mapped,victim_group: hds:maleCount,
+Victims,female_count,data_victims_female_count,user,see legacy schema,yes,user input,mapped,victim_group: hds:femaleCount,
+Victims,other_gender_count,data_victims_other_gender_count,user,see legacy schema,yes,user input,mapped,victim_group: hds:otherGenderCount,
+Victims,age_ranges,data_victims_age_ranges,user,see legacy schema,yes,user input,mapped,victim_group: hds:ageRange,
+Victims,nationalities,data_victims_nationalities,user,see legacy schema,yes,user input,mapped,victim_group: hds:nationality,
+Victims,description,data_victims_description,user,see legacy schema,yes,user input,mapped,victim_group: dcterms:description,
+Perpetrators,categories,data_perpetrators_categories,user,see legacy schema,yes,user input,mapped,perpetrator: (node name) | perpetrator_alias: (node name),
+Perpetrators,description,data_perpetrators_description,user,see legacy schema,yes,user input,mapped,perpetrator_group: dcterms:description,
+Updates,update_id,updates_update_id,n/a,see legacy schema,no,undecided,not mapped,,CDM 'Updates' block: undecided.
+Updates,update_type,updates_update_type,n/a,see legacy schema,no,undecided,not mapped,,CDM 'Updates' block: undecided.
+Updates,field_path,updates_field_path,n/a,see legacy schema,no,undecided,not mapped,,CDM 'Updates' block: undecided.
+Updates,is_critical,updates_is_critical,n/a,see legacy schema,no,undecided,not mapped,,CDM 'Updates' block: undecided.

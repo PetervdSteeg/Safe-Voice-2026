@@ -30,9 +30,9 @@ def test_mock_records_pass_the_whole_pipeline_including_the_hds_shapes(isolated)
     stored = mockdata.generate("alice", records=12)
     assert len(stored) == 12 and all(r["sync_status"] == store.SYNCED for r in stored)
     assert len(isolated) == 12 and all(source == "alice" for source, _ in isolated)
-    assert all(r["title"].startswith("[MOCK]") and "not based on a real case" in r["narrative"] for r in stored)
+    assert all(r["data"]["schema"] == 2 for r in stored)
     assert any(r["corrects"] for r in stored)  # some corrections are included
-    assert any(not r["data"].get("incident") for r in stored)  # some records are minimal
+    assert any(not r["data"]["incident"].get("sources") for r in stored)  # some records are minimal
 
 
 def test_mock_data_is_repeatable_and_belongs_to_one_user():

@@ -1,65 +1,26 @@
-Level 1,Level 2,Level 3,Drop-downs,Format,Controlled vocabulary,Description,,
-Important Updates,,,,,,,,
-,Update ID,,,String,,Unique identifier for the update entry (e.g., UUID or incremental ID),
-,Record ID Reference,,,String,,ID of the main record this update applies to (foreign key to Record ID),,
-,Update Date,,,Date,,Date when the update was identified or made,,
-,Update Type,Correction; New Information; Retraction; Verification; Important Note,String (predefined),Correction; New Information; Retraction; Verification; Important Note,Category of the update,,,
-,Field Path,,,String,,Dot-notation path to the field being updated (e.g.," ""Victim.Nationality"" or ""Incident.Destination.Country"")",
-,Previous Value,,,String,,Previous value before the update (can be left empty if new information),,
-,New Value,,,String,,Updated or corrected value,,
-,Update Description,,,String (multilingual),,Explanation of why this update is important, including context or impact,
-,Update Source,,,String,,Person, organization, or document that provided the update
-,Is Critical,,,Boolean,TRUE; FALSE,Whether this update requires immediate attention (TRUE/FALSE),,
-,Update Status,Pending; Approved; Rejected,String (predefined),Pending; Approved; Rejected,Workflow status of the update,,,
-Record,,,,,,,,
-,Record ID,,,String,,The ID of the record,,
-,Source ID,,,String,,The ID of the source from which the incident was received,,
-,Report Language,,,String (predefined),en; ti,Language used to submit the report,,
-,Date received,,,Date,,Date at which the incident was received,,
-,Date recorded,,,Date,,Date at which the incident was recorded,,
-Victim,,,,,,,,
-,Victim ID,,,String,,The ID of the victim,,
-,Number of victims,,,Integer,,The number of people that were a victim of the incident,,
-,Nationality,,,String (predefined),Ethiopia; Eritrea; Sudan; Kenya; Uganda,Nationality of the victim,,
-,Age,,,Integer,,Age of the victim(s),,
-,Gender,,,String (predefined),Male; Female; Other,Gender of the victim(s),,
-,Situation,,,String (predefined),In captivity; En route; Escaped; Unknown,Victim situation,,
-,Description,,,String,,Multilingual description of the victim,,
-,Current location,,,,,,,
-,,Country,,,String (predefined),,Country of current location,
-,,State,,,String (predefined),,State or region,
-,,Town,,,String,,Town,
-,,Village,,,String,,Village,
-,,Latitude,,,Decimal,,Latitude (auto or manual),
-,,Longitude,,,Decimal,,Longitude (auto or manual),
-Incident,,,,,,,,
-,Incident ID,,,String,,The ID of the incident,,
-,Place of departure,,,,,,Last known departure point,
-,,Country,,,String (predefined),,Departure country,
-,,State,,,String (predefined),,Departure state or region,
-,,Town,,,String,,Departure town,
-,,Village,,,String,,Departure village,
-,,Latitude,,,Decimal,,Latitude of departure,
-,,Longitude,,,Decimal,,Longitude of departure,
-,,Name,,,String,,Name of departure location,
-,,Type,,,String (predefined),Refugee Camp; IDP Camp; Human trafficking or smuggling camp,Type of departure location,
-,,Description,,,String,,Multilingual description of departure,
-,Destination,,,,,,Destination location,
-,,Country,,,String (predefined),,Destination country,
-,,State,,,String (predefined),,Destination state or region,
-,,Town,,,String,,Destination town,
-,,Village,,,String,,Destination village,
-,,Latitude,,,Decimal,,Latitude of destination,
-,,Longitude,,,Decimal,,Longitude of destination,
-,,Name,,,String,,Name of destination,
-,,Type,,,String (predefined),Refugee Camp; IDP Camp; Human trafficking or smuggling camp,Type of destination,
-,,Description,,,String,,Multilingual description of destination,
-Trafficker,,,,,,,,
-,Trafficker ID,,,String,,The ID of the trafficker,,
-,Name,,,String,,Name or alias of the trafficker,,
-,Nationality,,,String (predefined),Ethiopia; Eritrea; Sudan; Kenya; Uganda,Nationality of the trafficker,,
-,Description,,,String,,Multilingual description of the trafficker,,
-Publication,,,,,,Any publication linked to the incident,,
-,Name,,,String,,Publication name,,
-,Link,,,URL,,Publication URL,,
-,Date publication,,,Date,,Publication date,,
+﻿Class,Field,Type,Required,Notes
+Topic,name,text,Yes,Title of the topic; typed once when the topic is created
+Topic,description,"free text, max 250 words",No,Written when the topic is created
+Topic,records,list of records,auto,A record is a property of a topic
+Record,record number,integer,auto,Next succession number within the topic
+Record,version number,integer,auto,"1 for an original record, one more for each correction"
+Record,date and time recorded,datetime,auto,Generated when the record is submitted
+Record,author,user name,auto,The logged-in user
+Incident,reported date and time,datetime,No,Can differ from the time of recording
+Incident,how the information was obtained,multi-select + free text each,No,WhatsApp; Phone conversation; Personal meeting; From another source; Other
+Incident,domain,multi-select,No,Domains of the HDS CDM (hds:incidentDomainScheme); human trafficking preselected
+Incident,description,free text,Yes,What happened
+Incident,what happened,multi-select + free text each,No,Refugee movement; Abduction; Ransom payment; Human Trafficking; Abuse; Torture; Captivity; Extortion; Forced transportation; Disappearance; Emergency situation; Other
+Incident,who the victims are,multi-select + free text each,No,Refugee; Migrant; Family; With adolescent child(ren); With young child(ren); With infant(s); With elderly
+Incident,location of the victims,"country, region, city or village, geolocation, description",No,No street address is collected (privacy); coordinates are kept to 3 decimals
+Incident,nature of the shelter,single choice + description,No,Refugee camp; IDP camp; Police station; Prison; Private house; Hospital; Warehouse; Other
+Journey,description,free text,No,
+Journey,start of the last movement,"country, region, city or village, geolocation, description",No,
+Journey,end point of the last movement,"country, region, city or village, geolocation, description",No,
+Victims,number in the group,integer,No,
+Victims,split by gender,"male, female, other (integers)",No,The three numbers may not add up to more than the group size
+Victims,age range,multi-select,No,"Under 5; 5-11; 12-17; 18-24; 25-39; 40-59; 60 and over (ranges are our assumption, to confirm)"
+Victims,nationalities,multi-select,No,
+Victims,description,free text,No,
+Perpetrators,category,multi-select + nationality each,No,Human trafficking agent(s); NGOs; Transporters; Police; Other
+Perpetrators,description,free text,No,No names are collected

@@ -15,7 +15,8 @@ SCHEMA = "http://schema.org/"
 # Non-hds terms that the CDM itself uses (see config/hds/hds-cdm-shapes.ttl and the HDS diagram).
 CDM_EXTERNAL = {str(t) for t in (
     RDF.type, RDFS.label, DCTERMS.description, DCTERMS.isPartOf, DCTERMS.Location, FOAF.name, PROV.Agent,
-    URIRef(SCHEMA + "location"), URIRef(SCHEMA + "startDate"), URIRef(SCHEMA + "endDate"))}
+    URIRef(SCHEMA + "location"), URIRef(SCHEMA + "startDate"), URIRef(SCHEMA + "endDate"),
+    DCTERMS.created, DCTERMS.title)}
 
 
 def _expand(term, prefixes):
@@ -90,3 +91,22 @@ def test_the_domain_tag_is_a_concept_of_the_cdm_scheme():
 def test_old_incident_domain_file_is_gone():
     import os
     assert not os.path.exists("config/hds/incident-domains.ttl")
+
+
+def test_drop_down_lists_and_hds_shapes_have_the_same_terms():
+    """The controlled terms are written twice (form: UI_drop_downs.csv, HDS: sh:in lists); they must not drift."""
+    import pandas as pd
+    from rdflib import Namespace
+    from rdflib.collection import Collection
+    from rdflib.namespace import SH
+    csv = pd.read_csv("config/UI_drop_downs.csv", dtype=str, encoding="utf-8-sig")
+    shapes = Graph().parse("config/hds/hds-cdm-shapes.ttl", format="turtle")
+    hds = Namespace(HDS)
+    checks = {"Information source": hds.sourceType, "Incident type": hds.characteristic,
+              "Victim description": hds.victimCategory, "Shelter type": hds.shelterType,
+              "Perpetrator category": hds.perpetratorCategory, "Age range": hds.ageRange,
+              "Basis of knowledge": hds.basisOfKnowledge, "Location precision": hds.locationPrecision,
+              "Location status": hds.locationStatus}
+    for column, path in checks.items():
+        in_list = next(o for p in shapes.subjects(SH.path, path) for o in shapes.objects(p, SH["in"]))
+        assert {str(t) for t in Collection(shapes, in_list)} == set(csv[column].dropna()), column

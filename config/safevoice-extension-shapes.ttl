@@ -12,28 +12,12 @@
 
 svshapes:IncidentExtensionShape a sh:NodeShape ;
     sh:targetClass hds:Incident ;
-    sh:property [ sh:path cdm:departureLocation ; sh:class dcterms:Location ] ;
-    sh:property [ sh:path cdm:destinationLocation ; sh:class dcterms:Location ] ;
-    sh:property [ sh:path cdm:dateReceived ; sh:datatype xsd:date ] ;
-    sh:property [ sh:path cdm:dateRecorded ; sh:datatype xsd:date ] ;
-    sh:property [ sh:path cdm:recordId ; sh:datatype xsd:string ] ;
     sh:property [ sh:path cdm:correctionReason ; sh:datatype xsd:string ] ;
     sh:property [ sh:path prov:wasRevisionOf ; sh:nodeKind sh:IRI ] ;
     sh:property [ sh:path prov:wasGeneratedBy ; sh:class prov:Activity ] .
 
-svshapes:PersonExtensionShape a sh:NodeShape ;
-    sh:targetClass prov:Agent ;
-    sh:property [ sh:path cdm:age ; sh:datatype xsd:integer ; sh:minInclusive 0 ; sh:maxInclusive 120 ] ;
-    sh:property [ sh:path cdm:situation ; sh:datatype xsd:string ] ;
-    sh:property [ sh:path cdm:numberOfTraffickers ; sh:datatype xsd:integer ; sh:minInclusive 1 ] ;
-    sh:property [ sh:path cdm:currentLocation ; sh:class dcterms:Location ] .
-
 svshapes:LocationExtensionShape a sh:NodeShape ;
     sh:targetClass dcterms:Location ;
-    sh:property [ sh:path cdm:village ; sh:datatype xsd:string ] ;
-    sh:property [ sh:path cdm:locationType ; sh:datatype xsd:string ] ;
-    sh:property [ sh:path cdm:departureDate ; sh:datatype xsd:date ] ;
-    sh:property [ sh:path cdm:arrivalDate ; sh:datatype xsd:date ] ;
     sh:property [ sh:path schema:latitude ; sh:datatype xsd:float ; sh:minInclusive -90 ; sh:maxInclusive 90 ] ;
     sh:property [ sh:path schema:longitude ; sh:datatype xsd:float ; sh:minInclusive -180 ; sh:maxInclusive 180 ] .
 
@@ -41,3 +25,30 @@ svshapes:ActivityShape a sh:NodeShape ;
     sh:targetClass prov:Activity ;
     sh:property [ sh:path prov:endedAtTime ; sh:datatype xsd:dateTime ] ;
     sh:property [ sh:path cdm:mappingVersion ; sh:datatype xsd:string ] .
+
+# Topic: a collection of records (SafeVoice extension). The description has at most 250 words.
+svshapes:TopicShape a sh:NodeShape ;
+    sh:targetClass cdm:Topic ;
+    sh:property [ sh:path dcterms:title ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path cdm:topicNumber ; sh:datatype xsd:integer ; sh:minInclusive 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path cdm:hasRecord ; sh:class hds:Record ] ;
+    sh:property [
+        sh:path dcterms:description ;
+        sh:pattern "^\\s*(\\S+\\s+){0,249}(\\S+\\s*)?$" ;
+        sh:message "A topic description has at most 250 words."@en
+    ] .
+
+# SafeVoice application profile: the shared HDS shapes keep record metadata optional, SafeVoice generates
+# it for every record, so here it is required. Generation and uniqueness are enforced by the application
+# and its database. The archive string is TOPIC.RECORD.VERSION.
+svshapes:RecordProfileShape a sh:NodeShape ;
+    sh:targetClass hds:Record ;
+    sh:property [ sh:path hds:enteredBy ; sh:minCount 1 ] ;
+    sh:property [ sh:path hds:authoredBy ; sh:minCount 1 ] ;
+    sh:property [ sh:path dcterms:created ; sh:minCount 1 ] ;
+    sh:property [ sh:path hds:describesIncident ; sh:minCount 1 ] ;
+    sh:property [
+        sh:path cdm:archiveString ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[0-9]{3}\\.[0-9]{3}\\.[0-9]{3}$" ;
+        sh:message "The archive string is TOPIC.RECORD.VERSION with three digits each, for example 001.002.001."@en
+    ] .

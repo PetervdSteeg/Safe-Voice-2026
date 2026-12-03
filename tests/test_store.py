@@ -9,13 +9,16 @@ from src.transform import mapper
 from ui import audit, auth, store
 
 DATA = {
-    "victim": {"number_of_victims": 3, "nationality": "Eritrea", "gender": None, "age": 17, "situation": None},
-    "incident": {"departure": {"country": "Sudan", "town": "Kassala", "date": date(2026, 1, 5),
-                               "latitude": 15.451, "longitude": 36.4},
-                 "destination": {"country": None, "town": "Tripoli", "date": None,
-                                 "latitude": None, "longitude": None}},
-    "trafficker": {"number_of_traffickers": 2, "name": "", "nationality": None, "description": ""},
-    "publication": {"name": "News", "link": "https://example.org", "date": date(2026, 2, 1)},
+    "schema": 2,
+    "incident": {"reported_date": date(2026, 1, 5), "reported_time": "14:30", "description": "Incident text",
+                 "sources": [{"type": "WhatsApp", "detail": "voice note"}], "domains": ["humanTrafficking"],
+                 "types": [{"type": "Abduction", "detail": ""}], "victim_descriptions": [],
+                 "locations": {"reporting": {"country": "Sudan", "town": "Kassala", "latitude": 15.451, "longitude": 36.4},
+                               "report_detention": {"shelter_type": "Warehouse"},
+                               "departure": {"country": "Eritrea", "town": "Asmara"}, "incident": {"town": "Tripoli"}}},
+    "journey": {"description": "walked"},
+    "victims": {"group_size": 3, "age_ranges": ["12-17"], "nationalities": ["Eritrea"]},
+    "perpetrators": {"categories": [{"category": "Police", "nationality": "Libya"}], "description": ""},
 }
 
 
@@ -64,7 +67,7 @@ def test_data_round_trips_through_the_database_including_dates():
     topic, rec = _submit("alice")
     back = store.get_record("alice", rec["id"])
     assert back["data"] == DATA
-    assert isinstance(back["data"]["incident"]["departure"]["date"], date)
+    assert isinstance(back["data"]["incident"]["reported_date"], date)
     assert store.get_topics("alice")[0]["id"] == topic["id"]
 
 
@@ -80,9 +83,9 @@ def test_submit_sends_the_record_through_the_pipeline(isolated):
     _, rec = _submit("alice")
     assert rec["sync_status"] == store.SYNCED
     nt = isolated[0]
-    assert rec["id"] in nt and "Kassala" in nt and "Tripoli" in nt
+    assert rec["id"] in nt and "Kassala" in nt and "Tripoli" in nt and "001.001.001" in nt
     assert "<NA>" not in nt and "NaT" not in nt
-    assert "2026-01-05" in nt
+    assert "2026-01-05T14:30:00" in nt and "reportedAt" in nt
 
 
 def test_failure_keeps_the_record_and_retry_succeeds(monkeypatch):
@@ -107,7 +110,7 @@ def test_minimal_record_passes_and_ids_are_generated():
     assert rec["sync_status"] == store.SYNCED
     from src.orchestrator.payload import build_payload
     p = build_payload(rec)["data"]
-    assert p["victim"]["victim_id"].startswith("V-") and p["incident"]["incident_id"].startswith("I-")
+    assert p["incident"]["incident_id"].startswith("I-")
     assert p["record"]["source_id"] == "alice"
 
 
@@ -165,3 +168,62 @@ def test_integrity_hash_detects_tampering():
     with sqlite3.connect(store.DB_PATH) as db:
         db.execute("UPDATE records SET narrative = 'changed' WHERE id = ?", (rec["id"],))
     assert not store.verify_record(store.get_record("alice", rec["id"]))
+
+
+# ---------------------------------------------------------------- record number, version, topic limit
+
+def test_record_numbers_follow_each_other_within_a_topic():
+    topic, first = _submit("alice")
+    second = store.submit_record("alice", topic["id"], "", "", DATA)
+    other_topic = store.create_topic("alice", "Other", "")
+    third = store.submit_record("alice", other_topic["id"], "", "", DATA)
+    assert (first["record_number"], second["record_number"], third["record_number"]) == (1, 2, 1)
+    assert second["title"] == "Record 2"   # a record has no typed name
+
+
+def test_corrections_keep_the_record_number_and_get_the_next_version():
+    topic, first = _submit("alice")
+    second = store.submit_record("alice", topic["id"], "", "", DATA, corrects=first["id"], reason="typo")
+    third = store.submit_record("alice", topic["id"], "", "", DATA, corrects=second["id"], reason="again")
+    assert [r["record_version"] for r in (first, second, third)] == [1, 2, 3]
+    assert [r["record_number"] for r in (first, second, third)] == [1, 1, 1]   # a correction keeps the record number
+    other = store.submit_record("alice", topic["id"], "", "", DATA)
+    assert (other["record_number"], other["record_version"]) == (2, 1)          # a new record: next number, version 1
+    assert store.submit_record("alice", topic["id"], "", "", DATA, corrects=first["id"], reason="x")["record_version"] == 4
+
+
+def test_number_and_version_are_part_of_the_integrity_hash():
+    import sqlite3
+    _, rec = _submit("alice")
+    assert store.verify_record(rec)
+    with sqlite3.connect(store.DB_PATH) as db:
+        db.execute("UPDATE records SET record_number = 9 WHERE id = ?", (rec["id"],))
+    assert not store.verify_record(store.get_record("alice", rec["id"]))
+
+
+def test_an_old_database_gets_the_numbering_columns(tmp_path, monkeypatch):
+    import sqlite3
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as db:
+        db.executescript("""CREATE TABLE topics (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '', created TEXT NOT NULL);
+            CREATE TABLE records (id TEXT PRIMARY KEY, topic_id TEXT NOT NULL, owner TEXT NOT NULL, title TEXT NOT NULL,
+            narrative TEXT NOT NULL, submitted TEXT NOT NULL, corrects TEXT, reason TEXT NOT NULL DEFAULT '',
+            data TEXT NOT NULL, hash TEXT NOT NULL, sync_status TEXT NOT NULL, sync_message TEXT NOT NULL DEFAULT '');""")
+    monkeypatch.setattr(store, "DB_PATH", str(path))
+    topic = store.create_topic("alice", "T", "")
+    assert store.submit_record("alice", topic["id"], "", "", DATA)["record_number"] == 1
+
+
+def test_topic_description_has_at_most_250_words():
+    store.create_topic("alice", "ok", " ".join(["w"] * 250))
+    with pytest.raises(ValueError):
+        store.create_topic("alice", "too long", " ".join(["w"] * 251))
+
+
+def test_topics_get_the_next_number_and_records_restart_in_each_topic():
+    t1, t2 = store.create_topic("alice", "A", ""), store.create_topic("bob", "B", "")
+    assert (t1["topic_number"], t2["topic_number"]) == (1, 2)      # global succession
+    first = store.submit_record("alice", t1["id"], "", "", DATA)
+    other = store.submit_record("bob", t2["id"], "", "", DATA)
+    assert (first["record_number"], other["record_number"]) == (1, 1)   # restarts in every topic

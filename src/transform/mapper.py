@@ -23,7 +23,9 @@ def safe_str(x):
     """Return a clean string or empty string if NaN/None, stripping whitespace."""
     # pd.isna also covers pd.NA (missing Int64) and NaT (missing date), which str() would
     # turn into the text "<NA>" / "NaT" and write into the graph as a real value.
-    if x is None or (not isinstance(x, (list, dict, tuple, set)) and pd.isna(x)):
+    if isinstance(x, (list, dict, tuple, set)):
+        return str(x) if len(x) else ""
+    if x is None or pd.isna(x):
         return ""
     if isinstance(x, pd.Timestamp):
         # xsd:date wants 2026-02-03, not "2026-02-03 00:00:00"
@@ -43,6 +45,27 @@ def substitute_placeholders(template: str, row: pd.Series) -> str:
 def placeholders_of(template) -> list:
     """Column names used by a template, e.g. 'ex:victim_$(a)' -> ['a']."""
     return PLACEHOLDER_RE.findall(str(template or ""))
+
+
+def foreach_items(row, column) -> list:
+    """The list held by a column (a multi-select field), or [] when it is missing or empty."""
+    value = row.get(column) if column else None
+    if isinstance(value, (list, tuple)):
+        return [v for v in value if v not in (None, "")]
+    return []
+
+
+def item_context(row, item, n: int) -> dict:
+    """Values a "foreach" mapping can use besides the columns of the row:
+    $(n) the position (1, 2, ...), $(item) a plain value, $(item.key) one key of a {key: value} item."""
+    ctx = dict(row.to_dict() if hasattr(row, "to_dict") else row)
+    ctx["n"] = n
+    if isinstance(item, dict):
+        for key, value in item.items():
+            ctx[f"item.{key}"] = value
+    else:
+        ctx["item"] = item
+    return ctx
 
 
 def has_any_value(row: pd.Series, columns) -> bool:
@@ -137,6 +160,77 @@ def load_mapping_config(yml_path=YML_MAPPING_PATH):
 
 # --- RDF Generation Logic ---
 
+def _po_triples(subj, po, ctx, prefixes) -> list:
+    """Triples for one predicate-object entry (it may itself be repeated with "foreach")."""
+    if not po:
+        return []
+    if isinstance(po, dict):
+        # {p: predicate, o: object, datatype: ..., when_any: [columns], foreach: column}
+        if po.get("p") is None or po.get("o") is None:
+            return []
+        pred_raw, obj_raw, datatype_raw = po["p"], po["o"], po.get("datatype")
+        if po.get("foreach"):
+            out = []
+            for n, item in enumerate(foreach_items(ctx, po["foreach"]), start=1):
+                inner = {k: v for k, v in po.items() if k != "foreach"}
+                out.extend(_po_triples(subj, inner, item_context(ctx, item, n), prefixes))
+            return out
+        if po.get("when_any") and not has_any_value(ctx, po["when_any"]):
+            return []
+    elif len(po) < 2:
+        return []
+    else:
+        pred_raw = po[0]
+        obj_raw = po[1]
+        datatype_raw = po[2] if len(po) > 2 else None
+    obj_raw = str(obj_raw)
+    if not all_filled(obj_raw, ctx):
+        return []
+
+    # Predicate expansion
+    pred_iri = prefixes["rdf"] + "type" if pred_raw == "a" else expand_prefixed(pred_raw, prefixes)
+    pred = f"<{pred_iri}>"
+
+    # Object substitution/expansion
+    obj_template_sub = substitute_placeholders(obj_raw, ctx).strip()
+    if obj_template_sub == "":
+        return []
+
+    if is_prefixed_resource(obj_raw, prefixes):
+        obj = f"<{expand_prefixed(obj_template_sub, prefixes)}>"
+    else:
+        lit = escape_literal(obj_template_sub)
+        if datatype_raw:
+            dt_iri = expand_prefixed(datatype_raw, prefixes)
+            if dt_iri.endswith("#dateTime"):
+                lit = escape_literal(normalize_datetime(obj_template_sub))
+            obj = f"\"{lit}\"^^<{dt_iri}>"
+        else:
+            obj = f"\"{lit}\""
+    return [f"{subj} {pred} {obj} ."]
+
+
+def _mapping_triples(map_cfg, ctx, prefixes) -> list:
+    """All triples of one mapping for one row (or one item of a foreach)."""
+    subj_template = map_cfg.get("s")
+    if not subj_template:
+        return []
+    # "when_any": only write this resource if the record has a value for one of the columns.
+    if map_cfg.get("when_any") and not has_any_value(ctx, map_cfg["when_any"]):
+        return []
+    if not all_filled(subj_template, ctx):
+        return []
+    subj_iri = expand_prefixed(substitute_placeholders(subj_template, ctx), prefixes)
+    if not subj_iri:
+        return []
+    subj = f"<{subj_iri}>"
+    triples = []
+    for po in map_cfg.get("po", []):
+        triples.extend(_po_triples(subj, po, ctx, prefixes))
+    return triples
+
+
+
 def generate_triples(df: pd.DataFrame) -> str:
     """
     Generates N-Triples RDF string from a DataFrame using the YARRRML mapping.
@@ -154,83 +248,17 @@ def generate_triples(df: pd.DataFrame) -> str:
     n_triples = []
     
     # 2. Iterate over the DataFrame
-    for idx, row in df.iterrows(): 
-        # Apply all mappings
+    for idx, row in df.iterrows():
         for map_name, map_cfg in mappings.items():
-            subj_template = map_cfg.get("s")
-            if not subj_template:
-                continue
-            # "when_any": only write this resource if the record has a value for one of the columns.
-            if map_cfg.get("when_any") and not has_any_value(row, map_cfg["when_any"]):
-                continue
-            if not all_filled(subj_template, row):
-                continue
-
-            # 2a. Subject generation
-            subj_template_expanded = substitute_placeholders(subj_template, row)
-            subj_iri = expand_prefixed(subj_template_expanded, prefixes)
-
-            # --- SKIP LOGIC ---
-            if not subj_iri or \
-               subj_iri.endswith("case_") or \
-               subj_iri.endswith("victim_current_place_") or \
-               subj_iri.endswith("departure_place_") or \
-               subj_iri.endswith("destination_place_"):
-                continue
-            # ------------------
-
-            subj = f"<{subj_iri}>"
-            po_list = map_cfg.get("po", [])
-
-            # 2b. Predicate-Object generation
-            for po in po_list:
-                if not po:
-                    continue
-                if isinstance(po, dict):
-                    # {p: predicate, o: object, datatype: ..., when_any: [columns]}
-                    if po.get("p") is None or po.get("o") is None:
-                        continue
-                    pred_raw, obj_raw, datatype_raw = po["p"], po["o"], po.get("datatype")
-                    if po.get("when_any") and not has_any_value(row, po["when_any"]):
-                        continue
-                elif len(po) < 2:
-                    continue
-                else:
-                    pred_raw = po[0]
-                    obj_raw = po[1]
-                    datatype_raw = po[2] if len(po) > 2 else None
-                obj_raw = str(obj_raw)
-                if not all_filled(obj_raw, row):
-                    continue
-
-                # Predicate expansion
-                if pred_raw == "a":
-                    pred_iri = prefixes["rdf"] + "type"
-                else:
-                    pred_iri = expand_prefixed(pred_raw, prefixes)
-                pred = f"<{pred_iri}>"
-
-                # Object substitution/expansion
-                obj_template_sub = substitute_placeholders(obj_raw, row).strip()
-
-                if obj_template_sub == "":
-                    continue
-
-                if is_prefixed_resource(obj_raw, prefixes):
-                    obj_iri = expand_prefixed(obj_template_sub, prefixes)
-                    obj = f"<{obj_iri}>"
-                else:
-                    # Literal
-                    lit = escape_literal(obj_template_sub)
-                    if datatype_raw:
-                        dt_iri = expand_prefixed(datatype_raw, prefixes)
-                        if dt_iri.endswith("#dateTime"):
-                            lit = escape_literal(normalize_datetime(obj_template_sub))
-                        obj = f"\"{lit}\"^^<{dt_iri}>"
-                    else:
-                        obj = f"\"{lit}\""
-
-                n_triples.append(f"{subj} {pred} {obj} .")
+            # "foreach: column": the column holds a list (a multi-select field); the mapping is applied
+            # once per item, with $(n), $(item) and $(item.key) available.
+            if map_cfg.get("foreach"):
+                contexts = [item_context(row, item, n)
+                            for n, item in enumerate(foreach_items(row, map_cfg["foreach"]), start=1)]
+            else:
+                contexts = [row]
+            for ctx in contexts:
+                n_triples.extend(_mapping_triples(map_cfg, ctx, prefixes))
 
     return "\n".join(n_triples)
 

@@ -123,7 +123,7 @@ def test_chain_survives_a_loop_in_the_links():
 def test_chain_never_includes_another_users_records():
     topic, a = _record("alice")
     with sqlite3.connect(store.DB_PATH) as db:  # a foreign row that claims to correct alice's record
-        db.execute("INSERT INTO records VALUES ('R-EVIL', ?, 'bob', 't', 'n', '2026-01-01T00:00:00', ?, '', '{}', 'x', 'synced', '')",
+        db.execute("INSERT INTO records (id, topic_id, owner, title, narrative, submitted, corrects, reason, data, hash, sync_status, sync_message) VALUES ('R-EVIL', ?, 'bob', 't', 'n', '2026-01-01T00:00:00', ?, '', '{}', 'x', 'synced', '')",
                    (topic["id"], a["id"]))
     assert [r["id"] for r in store.get_chain("alice", a)] == [a["id"]]
 

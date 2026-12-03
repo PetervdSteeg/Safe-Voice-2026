@@ -1,10 +1,11 @@
 """The screens of the SafeVoice UI prototype."""
 
-from datetime import date
+from datetime import date, datetime, time
 
 import pandas as pd
 import streamlit as st
 
+from src.orchestrator.payload import LOCATION_SLOTS, archive_string
 from ui import audit, auth, store
 from ui.nav import breadcrumb, flash, flash_error, go, show_flash
 
@@ -20,6 +21,24 @@ def _vocab():
         return pd.DataFrame()
     df.columns = df.columns.str.strip()
     return df.map(lambda x: x.strip() if isinstance(x, str) else x)
+
+
+@st.cache_data
+def domain_options():
+    """{local name: label} of the incident domains in the HDS CDM (config/hds/hds-cdm.ttl)."""
+    from rdflib import Graph, Namespace
+    from rdflib.namespace import SKOS
+    hds = Namespace("https://vodan-development.github.io/HDS-Centralized-Common-Data-Model/hds-cdm.ttl#")
+    try:
+        g = Graph().parse("config/hds/hds-cdm.ttl", format="turtle")
+    except Exception:
+        return {"humanTrafficking": "Human trafficking"}
+    found = {str(c).split("#")[-1]: str(g.value(c, SKOS.prefLabel))
+             for c in g.subjects(SKOS.inScheme, hds.incidentDomainScheme)}
+    return dict(sorted(found.items(), key=lambda kv: kv[1]))
+
+
+DEFAULT_DOMAIN = "humanTrafficking"
 
 
 def options(column):
@@ -116,16 +135,20 @@ def new_topic_page(user):
     breadcrumb([("Topics", {}), ("New topic", None)])
     st.markdown("## New topic")
     with st.form("new_topic"):
-        title = st.text_input("Title *", placeholder="Border crossing 2026")
-        description = st.text_area("Short description", placeholder="What this topic is about")
+        title = st.text_input("Name *", placeholder="Border crossing 2026")
+        description = st.text_area("Description", placeholder="What this topic is about",
+                                   help=f"Free text, at most {store.DESCRIPTION_MAX_WORDS} words.")
         c1, c2 = st.columns(2)
         create = c1.form_submit_button("Create topic", type="primary", width="stretch")
         cancel = c2.form_submit_button("Cancel", width="stretch")
     if cancel:
         go()
     if create:
+        words = store.word_count(description)
         if not title.strip():
-            st.error("Enter a title for the topic.")
+            st.error("Enter a name for the topic.")
+        elif words > store.DESCRIPTION_MAX_WORDS:
+            st.error(f"The description has {words} words; the maximum is {store.DESCRIPTION_MAX_WORDS}.")
         else:
             t = store.create_topic(user, title.strip(), description.strip())
             flash(f"Topic “{t['title']}” created.")
@@ -161,7 +184,8 @@ def topic_page(user, topic):
 
 def _record_row(user, r, widths, indent):
     c1, c2, c3, c4 = st.columns(widths, vertical_alignment="center")
-    label = f"↳ Correction: {r['reason'] or r['title']}" if indent else r["title"]
+    number = f"#{r['record_number']}.{r['record_version']} " if r.get("record_number") else ""
+    label = f"↳ {number}Correction: {r['reason'] or r['title']}" if indent else f"{number}{r['title']}"
     if c1.button(label, key=f"row_{r['id']}", type="tertiary"):
         go(topic=r["topic_id"], record=r["id"])
     c2.write(r["id"])
@@ -194,6 +218,100 @@ def _loc(d):
     return place or None
 
 
+def _entries(entries, key="type"):
+    """'Type (detail)' lines of a multi-select field."""
+    lines = [f"{e.get(key)}" + (f" ({e['detail']})" if e.get("detail") else "") for e in (entries or []) if e.get(key)]
+    return "; ".join(lines) or None
+
+
+def _place_text(p):
+    p = p or {}
+    parts = [x for x in (p.get("town"), p.get("region"), p.get("country")) if x]
+    return ", ".join(parts) or None
+
+
+def _coords(p):
+    p = p or {}
+    if p.get("latitude") is None or p.get("longitude") is None:
+        return None
+    return f"{p['latitude']:.3f}, {p['longitude']:.3f}"
+
+
+SLOT_TITLES = {
+    "departure": "Last place of departure", "incident": "Incident location", "detention": "Detention location",
+    "reporting": "Reporting location (where the victims were when reported)",
+    "report_detention": "Report detention location (where the victims were held when reported)",
+}
+
+
+def _persons_text(entries):
+    lines = [f"{e['alias']}" + (f" ({e['basis'].lower()})" if e.get("basis") else "") for e in entries or [] if e.get("alias")]
+    return "; ".join(lines) or None
+
+
+def _place_rows(slot, place):
+    place = place or {}
+    where = _place_text(place)
+    rows = [("Place", _value(where)), ("Coordinates", _value(_coords(place))),
+            ("Precision / status", _value(" / ".join(x for x in (place.get("precision"), place.get("status")) if x) or None)),
+            ("Description", _value(place.get("details")))]
+    if slot in ("detention", "report_detention"):
+        rows += [("Shelter", _value(place.get("shelter_type"))), ("Shelter details", _value(place.get("shelter_description")))]
+    if place.get("address"):
+        rows.append(("Address", f"{place['address']} :orange-badge[Classified privacy sensitive]"))
+    return rows
+
+
+def _record_cards(record):
+    d = record["data"]
+    rec, inc, jr, vic, per = (d.get(k) or {} for k in ("record", "incident", "journey", "victims", "perpetrators"))
+    places = inc.get("locations") or {}
+    domains = domain_options()
+    row1 = st.columns(2)
+    with row1[0]:
+        reported = inc.get("reported_date")
+        _card("Incident", [
+            ("Reported", _value(f"{_value(reported)} {inc.get('reported_time') or ''}".strip() if reported else None)),
+            ("Domain", _value(", ".join(domains.get(x, x) for x in inc.get("domains") or []) or None)),
+            ("Description", _value(inc.get("description"))),
+            ("What happened", _value(_entries(inc.get("types")))),
+            ("Channel of information", _value(_entries(inc.get("sources")))),
+        ])
+    with row1[1]:
+        _card("People and roles", [
+            ("Entered by", _value(record["owner"])),
+            ("Record author", _value(rec.get("author_alias") or record["owner"])),
+            ("Incident reporter", _value(_persons_text(inc.get("reporters")))),
+            ("Information source", _value(_persons_text(inc.get("source_persons")))),
+            ("Incident witness", _value(_persons_text(inc.get("witnesses")))),
+        ])
+    row2 = st.columns(2)
+    with row2[0]:
+        _card("Victims", [
+            ("Group", _value(vic.get("group_size"))),
+            ("Male / female / other", _value(" / ".join(str(vic.get(k) if vic.get(k) is not None else "-")
+                                                        for k in ("male", "female", "other"))
+                                              if any(vic.get(k) is not None for k in ("male", "female", "other")) else None)),
+            ("Age ranges", _value(", ".join(vic.get("age_ranges") or []) or None)),
+            ("Nationalities", _value(", ".join(vic.get("nationalities") or []) or None)),
+            ("Described as", _value(_entries(inc.get("victim_descriptions")))),
+            ("Description", _value(vic.get("description"))),
+        ])
+    with row2[1]:
+        _card("Journey", [("Description", _value(jr.get("description")))]
+              + [(SLOT_TITLES[k].split(" (")[0], _value(_place_text(places.get(k)))) for k in ("departure", "incident", "detention")])
+    for slot in LOCATION_SLOTS:
+        if places.get(slot) and any(v not in (None, "") for v in places[slot].values()):
+            _card(SLOT_TITLES[slot], _place_rows(slot, places[slot]))
+    with st.container(border=True):
+        st.markdown("**:primary[Perpetrators]**")
+        cats = [f"{c['category']}" + (f" ({c['nationality']})" if c.get("nationality") else "")
+                + (f" · {c['alias']} :orange-badge[Classified privacy sensitive]" if c.get("alias") else "")
+                for c in per.get("categories") or [] if c.get("category")]
+        st.markdown(f":gray[Categories:] {_value('; '.join(cats) or None)}  \n"
+                    f":gray[Description:] {_value(per.get('description'))}")
+
+
 def record_page(user, topic, record):
     show_flash()
     breadcrumb([("Topics", {}), (topic["title"], {"topic": topic["id"]}), (record["title"], None)])
@@ -204,7 +322,10 @@ def record_page(user, topic, record):
 
     chain = store.get_chain(user, record)
     newer = [r for r in chain if r["submitted"] > record["submitted"]]
-    meta = f":gray[{record['id']} · Submitted {fmt_dt(record['submitted'])}]"
+    archive = archive_string(topic.get("topic_number"), record.get("record_number"), record.get("record_version"))
+    meta = (f":gray[{record['id']} · Archive {archive} · "
+            f"{record['owner']} · {fmt_dt(record['submitted'])}]") if archive else \
+        f":gray[{record['id']} · Submitted {fmt_dt(record['submitted'])}]"
     if record["corrects"]:
         meta += f" :blue-badge[Correction of {record['corrects']}]"
     if newer:
@@ -230,39 +351,9 @@ def record_page(user, topic, record):
             if st.button("Open latest version", type="tertiary", key="latest"):
                 go(topic=topic["id"], record=newer[-1]["id"])
 
-    with st.container(border=True):
-        st.markdown(":gray[:material/notes: Narrative]")
-        st.write(record["narrative"])
-        if record["reason"]:
-            st.caption(f"Reason for correction: {record['reason']}")
-
-    d = record["data"]
-    v, inc, tr, pub = d.get("victim", {}), d.get("incident", {}), d.get("trafficker", {}), d.get("publication", {})
-    dep, dest = inc.get("departure", {}) or {}, inc.get("destination", {}) or {}
-    row1 = st.columns(2)
-    with row1[0]:
-        _card("Incident", [
-            ("Departure", _value(_loc(dep))), ("Departure date", _value(dep.get("date"))),
-            ("Destination", _value(_loc(dest))), ("Destination date", _value(dest.get("date"))),
-            ("Departure coordinates", _value(", ".join(_value(dep.get(k), 2) for k in ("latitude", "longitude"))
-                                             if dep.get("latitude") is not None else None)),
-        ])
-    with row1[1]:
-        _card("Victim", [
-            ("Number", _value(v.get("number_of_victims"))), ("Nationality", _value(v.get("nationality"))),
-            ("Gender", _value(v.get("gender"))), ("Age", _value(v.get("age"))),
-            ("Situation", _value(v.get("situation"))),
-        ])
-    row2 = st.columns(2)
-    with row2[0]:
-        _card("Trafficker", [
-            ("Number", _value(tr.get("number_of_traffickers"))), ("Name or alias", _value(tr.get("name"))),
-            ("Nationality", _value(tr.get("nationality"))), ("Description", _value(tr.get("description"))),
-        ])
-    with row2[1]:
-        _card("Publication", [
-            ("Name", _value(pub.get("name"))), ("Link", _value(pub.get("link"))), ("Date", _value(pub.get("date"))),
-        ])
+    if record["reason"]:
+        st.caption(f"Reason for correction: {record['reason']}")
+    _record_cards(record)
 
     with st.container(border=True):
         st.markdown(":gray[:material/attach_file: Documents]")
@@ -282,9 +373,6 @@ def record_page(user, topic, record):
 
 # ---------------------------------------------------------------- record form
 
-REQUIRED = {"title": "Record name", "narrative": "Narrative"}
-
-
 def _select(label, column, key, current):
     opts = options(column)
     if current and current not in opts:
@@ -293,77 +381,124 @@ def _select(label, column, key, current):
                         placeholder="Select…", key=key)
 
 
-def _location_fields(prefix, title, cur):
+def _multi(label, column, key, current, detail_label="Details (optional)"):
+    """Multi-select with a free text box after every chosen option -> [{"type": ..., "detail": ...}]."""
+    opts = options(column)
+    old = {e.get("type"): e.get("detail") or "" for e in (current or []) if isinstance(e, dict) and e.get("type")}
+    opts = opts + [o for o in old if o not in opts]
+    chosen = st.multiselect(label, opts, default=[o for o in old if o in opts], key=key, placeholder="Select…")
+    out = []
+    for option in chosen:
+        detail = st.text_input(f"{option}: {detail_label.lower()}", value=old.get(option, ""),
+                               key=f"{key}_d_{option}")
+        out.append({"type": option, "detail": detail.strip()})
+    return out
+
+
+def _location_fields(prefix, title, cur, shelter=False):
+    """One location assertion: place, precision and status, optional address, and (for places where people are
+    held) the shelter. Latitude and longitude are kept to 3 decimals (about 110 m); see store.COORD_DECIMALS."""
     cur = cur or {}
     st.markdown(f"**{title}**")
     c1, c2, c3 = st.columns(3)
     with c1:
         country = _select("Country", "Country", f"{prefix}_country", cur.get("country"))
     with c2:
-        town = st.text_input("Town or village", value=cur.get("town") or "", key=f"{prefix}_town")
+        region = st.text_input("Region", value=cur.get("region") or "", key=f"{prefix}_region")
     with c3:
-        when = st.date_input("Date", value=cur.get("date"), key=f"{prefix}_date", format="DD/MM/YYYY")
-    c4, c5, c6 = st.columns(3)
+        town = st.text_input("City or village", value=cur.get("town") or "", key=f"{prefix}_town")
+    c4, c5 = st.columns(2)
     with c4:
         lat = st.number_input("Latitude", value=cur.get("latitude"), format="%.3f", key=f"{prefix}_lat",
                               placeholder="Not provided")
     with c5:
         lon = st.number_input("Longitude", value=cur.get("longitude"), format="%.3f", key=f"{prefix}_lon",
                               placeholder="Not provided")
+    c6, c7 = st.columns(2)
     with c6:
-        loc_type = _select("Location type", "Type of location", f"{prefix}_type", cur.get("type"))
-    # Coordinates are kept to 3 decimals (about 110 m); see store.COORD_DECIMALS.
+        precision = _select("Precision", "Location precision", f"{prefix}_prec", cur.get("precision"))
+    with c7:
+        status = _select("Status", "Location status", f"{prefix}_status", cur.get("status"))
+    details = st.text_input("Description of the place", value=cur.get("details") or "", key=f"{prefix}_details",
+                            help="Describe the place in general terms.")
+    address = st.text_input("Address (optional)", value=cur.get("address") or "", key=f"{prefix}_address",
+                            help="Optional. A place with an address is marked as classified privacy sensitive "
+                                 "and is withheld from queries unless access is granted.")
+    shelter_type = shelter_desc = None
+    if shelter:
+        s1, s2 = st.columns(2)
+        with s1:
+            shelter_type = _select("Nature of the shelter", "Shelter type", f"{prefix}_shelter", cur.get("shelter_type"))
+        shelter_desc = s2.text_input("Shelter description", value=cur.get("shelter_description") or "",
+                                     key=f"{prefix}_shelter_desc").strip()
     lat = None if lat is None else round(lat, 3)
     lon = None if lon is None else round(lon, 3)
-    return {"country": country, "town": town.strip(), "date": when, "latitude": lat, "longitude": lon,
-            "type": loc_type}
+    return {"country": country, "region": region.strip(), "town": town.strip(), "latitude": lat,
+            "longitude": lon, "details": details.strip(), "address": address.strip(), "precision": precision,
+            "status": status, "shelter_type": shelter_type, "shelter_description": shelter_desc}
 
 
-def _validate(title, narrative, data):
+def _persons(label, key, current, help_text):
+    """A repeatable list of people in one role: an alias or short description, and the basis of knowledge."""
+    st.markdown(f"**{label}**")
+    st.caption(help_text)
+    frame = pd.DataFrame([{"alias": e.get("alias"), "basis": e.get("basis")} for e in current or []],
+                         columns=["alias", "basis"]).astype(object)
+    edited = st.data_editor(
+        frame, key=key, num_rows="dynamic", hide_index=True, width="stretch",
+        column_config={"alias": st.column_config.TextColumn("Alias or description"),
+                       "basis": st.column_config.SelectboxColumn("Basis of knowledge", options=options("Basis of knowledge"))})
+    out = []
+    for row in edited.itertuples(index=False):
+        if isinstance(row.alias, str) and row.alias.strip():
+            out.append({"alias": row.alias.strip(), "basis": row.basis if isinstance(row.basis, str) else None})
+    return out
+
+
+def _validate(data):
     errors = []
-    if not title.strip():
-        errors.append("Enter a name for the record.")
-    if not narrative.strip():
-        errors.append("Write the narrative.")
-    today = date.today()
-    inc = data["incident"]
-    for name, loc in (("Departure", inc["departure"]), ("Destination", inc["destination"])):
-        if loc["date"] and loc["date"] > today:
-            errors.append(f"{name} date can't be in the future.")
+    inc, vic = data["incident"], data["victims"]
+    if not inc["description"]:
+        errors.append("Write the description of the incident.")
+    now = datetime.now()
+    if inc["reported_date"]:
+        if inc["reported_date"] > now.date():
+            errors.append("The reported date can't be in the future.")
+        elif inc["reported_time"] and inc["reported_date"] == now.date() and inc["reported_time"] > now.strftime("%H:%M"):
+            errors.append("The reported time can't be in the future.")
+    if inc["reported_time"] and not inc["reported_date"]:
+        errors.append("Enter the reported date together with the time.")
+    for slot, loc in inc["locations"].items():
+        name = SLOT_TITLES[slot].split(" (")[0]
         lat, lon = loc["latitude"], loc["longitude"]
         if lat is not None and not -90 <= lat <= 90:
-            errors.append(f"{name} latitude must be between -90 and 90.")
+            errors.append(f"{name}: latitude must be between -90 and 90.")
         if lon is not None and not -180 <= lon <= 180:
-            errors.append(f"{name} longitude must be between -180 and 180.")
+            errors.append(f"{name}: longitude must be between -180 and 180.")
         if (lat is None) != (lon is None):
             errors.append(f"{name}: enter both latitude and longitude, or neither.")
-    d1, d2 = inc["departure"]["date"], inc["destination"]["date"]
-    if d1 and d2 and d1 > d2:
-        errors.append("Departure date must be before the destination date.")
-    age = data["victim"]["age"]
-    if age is not None and not 0 <= age <= 120:
-        errors.append("Age must be between 0 and 120.")
-    pub = data["publication"]
-    if pub["link"] and not pub["link"].startswith(("http://", "https://")):
-        errors.append("Publication link must start with http:// or https://.")
-    if pub["date"] and pub["date"] > today:
-        errors.append("Publication date can't be in the future.")
+    size = vic["group_size"]
+    split = [vic[k] for k in ("male", "female", "other") if vic[k] is not None]
+    if size is not None and sum(split) > size:
+        errors.append("The numbers of males, females and others add up to more than the group size.")
+    if size is None and split:
+        errors.append("Enter the number of people in the group.")
     return errors
 
 
 @st.dialog("Submit this record?")
 def _confirm(user, topic, payload):
     st.write("Submitted records can't be changed afterwards. To fix a mistake later, "
-             "you can submit a correction.")
-    st.markdown(f"**{payload['title']}**  \n:gray[Topic: {topic['title']}]")
+             "you can submit a correction. The archive number, version, date and who entered it are set automatically.")
+    st.markdown(f"**Topic: {topic['title']}**")
     c1, c2 = st.columns(2)
     if c1.button("Submit", type="primary", width="stretch"):
         rec = store.submit_record(user, topic["id"], **payload)
         if rec["sync_status"] == store.SYNCED:
-            flash(f"Record {rec['id']} submitted and saved to the database.")
+            flash(f"Record {rec['record_number']} ({rec['id']}) submitted and saved to the database.")
         else:
-            flash_error(f"Record {rec['id']} is saved, but not yet in the database. {rec['sync_message']} "
-                        "You can retry from the record page.")
+            flash_error(f"Record {rec['record_number']} ({rec['id']}) is saved, but not yet in the database. "
+                        f"{rec['sync_message']} You can retry from the record page.")
         go(topic=topic["id"], record=rec["id"])
     if c2.button("Go back", width="stretch"):
         st.rerun()
@@ -377,66 +512,108 @@ def record_form(user, topic, original=None):
                     (original["title"], {"topic": topic["id"], "record": original["id"]}), ("Correction", None)])
         st.markdown("## Submit a correction")
         st.caption(f"Correcting {original['id']}. The original record stays unchanged; "
-                   "your correction is saved as a new record linked to it.")
+                   "your correction is saved as a new record linked to it (new record number, next version).")
     else:
         breadcrumb([("Topics", {}), (topic["title"], {"topic": topic["id"]}), ("New record", None)])
         st.markdown("## New record")
-        st.caption(f"Topic: {topic['title']} · Fields marked * are required. Leave anything you don't know empty.")
+        st.caption(f"Topic: {topic['title']} · Fields marked * are required. Leave anything you don't know empty. "
+                   "Archive number, version, date and time and entered-by are added automatically.")
 
     cur = (original or {}).get("data", {})
-    cv, ci, ct, cp = (cur.get(k, {}) or {} for k in ("victim", "incident", "trafficker", "publication"))
+    cr, ci, cj, cv, cp = (cur.get(k) or {} for k in ("record", "incident", "journey", "victims", "perpetrators"))
+    places = ci.get("locations") or {}
 
-    title = st.text_input("Record name *", value=(original or {}).get("title", ""), key=f"{fid}_title",
-                          placeholder="Short name, e.g. Group transfer near border")
-    narrative = st.text_area("Narrative *", value=(original or {}).get("narrative", ""), key=f"{fid}_narr",
-                             height=180, placeholder="Describe what happened in your own words.",
-                             help="Write what you know. Structured details below are optional.")
     reason = ""
     if original:
         reason = st.text_input("Reason for correction", key=f"{fid}_reason",
                                placeholder="What was wrong in the original record?")
 
-    st.markdown("#### Details (optional)")
-    with st.expander("Incident: departure and destination", icon=":material/route:"):
-        dep = _location_fields(f"{fid}_dep", "Departure", ci.get("departure"))
+    with st.expander("Incident", icon=":material/report:", expanded=True):
+        c1, c2 = st.columns(2)
+        reported_date = c1.date_input("Reported date", value=ci.get("reported_date"), key=f"{fid}_rdate",
+                                      format="DD/MM/YYYY", help="When the incident was reported. It can differ from the time of recording.")
+        rtime = ci.get("reported_time")
+        reported_time = c2.time_input("Reported time", value=time.fromisoformat(rtime) if rtime else None,
+                                      key=f"{fid}_rtime", step=60)
+        description = st.text_area("Description of the incident *", value=ci.get("description") or "",
+                                   key=f"{fid}_desc", height=140,
+                                   placeholder="Describe what happened. Non-identifying details only.")
+        domains_all = domain_options()
+        current_domains = [x for x in (ci.get("domains") if ci else None) or ([DEFAULT_DOMAIN] if not original else [])
+                           if x in domains_all]
+        domains = st.multiselect("Domain", list(domains_all), default=current_domains, key=f"{fid}_domains",
+                                 format_func=lambda x: domains_all[x], placeholder="Select…")
+        types = _multi("What happened", "Incident type", f"{fid}_types", ci.get("types"))
+        sources = _multi("Channel of information", "Information source", f"{fid}_src", ci.get("sources"),
+                         "How the information reached you, for example a phone conversation")
+        vdesc = _multi("Who the victims are", "Victim description", f"{fid}_vdesc", ci.get("victim_descriptions"))
+    with st.expander("People and roles", icon=":material/badge:"):
+        st.caption(f"Entered by: {user} (set automatically). The roles below are separate: none of them means the "
+                   "information was verified. Use an alias or a short description, not a real name, unless it is safe to do so. "
+                   "Every entry is marked as sensitive.")
+        author_alias = st.text_input("Record author (leave empty if you are the author)", value=cr.get("author_alias") or "",
+                                     key=f"{fid}_author", help="The person who compiled the record and is responsible for its content.")
+        reporters = _persons("Incident reporter", f"{fid}_reporters", ci.get("reporters"),
+                             "The person who reported the incident to you.")
+        source_persons = _persons("Information source", f"{fid}_sourcepersons", ci.get("source_persons"),
+                                  "The person the information originates from, if that is not the reporter.")
+        witnesses = _persons("Incident witness", f"{fid}_witnesses", ci.get("witnesses"),
+                             "A person who saw or experienced the incident.")
+    with st.expander("Journey", icon=":material/route:"):
+        j_desc = st.text_area("Description of the journey", value=cj.get("description") or "", key=f"{fid}_jdesc")
+        departure = _location_fields(f"{fid}_departure", SLOT_TITLES["departure"], places.get("departure"))
         st.divider()
-        dest = _location_fields(f"{fid}_dest", "Destination", ci.get("destination"))
-    with st.expander("Victim", icon=":material/person:"):
-        c1, c2, c3 = st.columns(3)
-        n_vic = c1.number_input("Number of victims", min_value=1, step=1, value=cv.get("number_of_victims"),
-                                key=f"{fid}_nvic", placeholder="Not provided")
-        with c2:
-            nat = _select("Nationality", "Nationality", f"{fid}_vnat", cv.get("nationality"))
-        with c3:
-            gender = _select("Gender", "Gender", f"{fid}_gender", cv.get("gender"))
-        c4, c5 = st.columns(2)
-        age = c4.number_input("Age", min_value=0, max_value=120, step=1, value=cv.get("age"),
-                              key=f"{fid}_age", placeholder="Not provided")
-        with c5:
-            situation = _select("Situation", "Situation", f"{fid}_sit", cv.get("situation"))
-    with st.expander("Trafficker", icon=":material/person_alert:"):
-        c1, c2, c3 = st.columns(3)
-        n_tr = c1.number_input("Number of traffickers", min_value=1, step=1, value=ct.get("number_of_traffickers"),
-                               key=f"{fid}_ntr", placeholder="Not provided")
-        tr_name = c2.text_input("Name or alias", value=ct.get("name") or "", key=f"{fid}_trname")
-        with c3:
-            tr_nat = _select("Nationality", "Nationality", f"{fid}_trnat", ct.get("nationality"))
-        tr_desc = st.text_area("Description", value=ct.get("description") or "", key=f"{fid}_trdesc",
-                               placeholder="Non-identifying details only.")
-    with st.expander("Publication", icon=":material/article:"):
-        c1, c2, c3 = st.columns(3)
-        pub_name = c1.text_input("Publication name", value=cp.get("name") or "", key=f"{fid}_pubname")
-        pub_link = c2.text_input("Link", value=cp.get("link") or "", key=f"{fid}_publink",
-                                 placeholder="https://")
-        pub_date = c3.date_input("Date", value=cp.get("date"), key=f"{fid}_pubdate", format="DD/MM/YYYY")
+        incident_loc = _location_fields(f"{fid}_incloc", SLOT_TITLES["incident"], places.get("incident"))
+        st.divider()
+        detention = _location_fields(f"{fid}_detention", SLOT_TITLES["detention"], places.get("detention"), shelter=True)
+    with st.expander("Victims", icon=":material/groups:"):
+        c1, c2, c3, c4 = st.columns(4)
+        size = c1.number_input("Number in the group", min_value=1, step=1, value=cv.get("group_size"),
+                               key=f"{fid}_size", placeholder="Not provided")
+        male = c2.number_input("Male", min_value=0, step=1, value=cv.get("male"), key=f"{fid}_male", placeholder="Not provided")
+        female = c3.number_input("Female", min_value=0, step=1, value=cv.get("female"), key=f"{fid}_female", placeholder="Not provided")
+        other = c4.number_input("Other gender", min_value=0, step=1, value=cv.get("other"), key=f"{fid}_other", placeholder="Not provided")
+        ages_all = options("Age range")
+        ages = st.multiselect("Age ranges", ages_all, default=[a for a in cv.get("age_ranges") or [] if a in ages_all],
+                              key=f"{fid}_ages", placeholder="Select…")
+        nats_all = options("Nationality")
+        nats = st.multiselect("Nationalities", nats_all + [n for n in cv.get("nationalities") or [] if n not in nats_all],
+                              default=cv.get("nationalities") or [], key=f"{fid}_nats", placeholder="Select…")
+        v_desc = st.text_area("Description of the victims", value=cv.get("description") or "", key=f"{fid}_vtext",
+                              placeholder="Non-identifying details only.")
+        st.divider()
+        reporting = _location_fields(f"{fid}_reploc", SLOT_TITLES["reporting"], places.get("reporting"))
+        st.divider()
+        report_detention = _location_fields(f"{fid}_repdet", SLOT_TITLES["report_detention"],
+                                            places.get("report_detention"), shelter=True)
+    with st.expander("Perpetrators", icon=":material/person_alert:"):
+        old = {c.get("category"): c for c in cp.get("categories") or [] if c.get("category")}
+        cat_all = options("Perpetrator category")
+        chosen = st.multiselect("Who is involved", cat_all, default=[c for c in old if c in cat_all],
+                                key=f"{fid}_pcats", placeholder="Select…")
+        cats = []
+        for cat in chosen:
+            nat = _select(f"{cat}: nationality", "Nationality", f"{fid}_pnat_{cat}", old.get(cat, {}).get("nationality"))
+            alias = st.text_input(f"{cat}: name or alias (optional)", value=old.get(cat, {}).get("alias") or "",
+                                  key=f"{fid}_palias_{cat}",
+                                  help="Optional. An entry is marked as classified privacy sensitive.")
+            cats.append({"category": cat, "nationality": nat, "alias": alias.strip()})
+        p_desc = st.text_area("Description of the perpetrators", value=cp.get("description") or "",
+                              key=f"{fid}_ptext", placeholder="Non-identifying details only.")
 
     data = {
-        "victim": {"number_of_victims": n_vic, "nationality": nat, "gender": gender, "age": age,
-                   "situation": situation},
-        "incident": {"departure": dep, "destination": dest},
-        "trafficker": {"number_of_traffickers": n_tr, "name": tr_name.strip(), "nationality": tr_nat,
-                       "description": tr_desc.strip()},
-        "publication": {"name": pub_name.strip(), "link": pub_link.strip(), "date": pub_date},
+        "schema": 2,
+        "record": {"author_alias": author_alias.strip()},
+        "incident": {"reported_date": reported_date, "reported_time": reported_time.strftime("%H:%M") if reported_time else None,
+                     "sources": sources, "domains": domains, "types": types, "description": description.strip(),
+                     "victim_descriptions": vdesc, "reporters": reporters, "source_persons": source_persons,
+                     "witnesses": witnesses,
+                     "locations": {"departure": departure, "incident": incident_loc, "detention": detention,
+                                   "reporting": reporting, "report_detention": report_detention}},
+        "journey": {"description": j_desc.strip()},
+        "victims": {"group_size": size, "male": male, "female": female, "other": other, "age_ranges": ages,
+                    "nationalities": nats, "description": v_desc.strip()},
+        "perpetrators": {"categories": cats, "description": p_desc.strip()},
     }
 
     st.write("")
@@ -447,10 +624,10 @@ def record_form(user, topic, original=None):
             go(topic=topic["id"], record=original["id"])
         go(topic=topic["id"])
     if submit:
-        errors = _validate(title, narrative, data)
+        errors = _validate(data)
         if errors:
             st.error("Some fields need attention:\n\n" + "\n".join(f"- {e}" for e in errors))
         else:
-            _confirm(user, topic, {"title": title.strip(), "narrative": narrative.strip(), "data": data,
+            _confirm(user, topic, {"title": "", "narrative": "", "data": data,
                                    "corrects": original["id"] if original else None,
                                    "reason": reason.strip()})

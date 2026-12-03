@@ -31,9 +31,13 @@ def yaml_placeholders(path=YAML_PATH):
     found = set()
     for mapping in mappings.values():
         found.update(re.findall(r"\$\((\w+)\)", mapping["s"]))
+        if mapping.get("foreach"):          # list column: the mapping is repeated per item
+            found.add(mapping["foreach"])
         for po in mapping["po"]:
             obj = po["o"] if isinstance(po, dict) else po[1]
             found.update(re.findall(r"\$\((\w+)\)", str(obj)))
+            if isinstance(po, dict) and po.get("foreach"):
+                found.add(po["foreach"])
     return found
 
 
@@ -57,7 +61,7 @@ def check_crosswalk_vs_yaml(mapped_cols, placeholders):
 
 # Columns the YAML may read even though the crosswalk marks them deferred (none today).
 # Added by the mapper itself (provenance), not form fields.
-UNMAPPED_BUT_ALLOWED = {"meta_generated_at", "meta_mapping_version"}
+UNMAPPED_BUT_ALLOWED = {"meta_generated_at", "meta_mapping_version", "n", "item"}  # n, item: position and value inside a foreach
 
 
 # --------------------------------------------------------------------------- tests
@@ -79,6 +83,23 @@ def test_required_fields_exist_in_crosswalk():
     assert required <= set(load_crosswalk()["flat_column"])
 
 
+def _list_value(col, i):
+    """A list for a multi-select column, with one unique text that must reach the RDF."""
+    text = f"zz{i:03d}zz"
+    if col.endswith("_categories"):
+        return [{"category": "Police", "nationality": text, "alias": text + "a", "sensitivity": "ClassifiedPrivacySensitiveDataInstance"}], text
+    if col.endswith(("_reporters", "_source_persons", "_witnesses")):
+        return [{"alias": text, "basis": "Direct observation", "sensitivity": "SensitiveDataInstance"}], text
+    if col.endswith("_locations"):
+        return [{"type": "incidentLocation", "country": text, "region": text + "r", "town": text + "t",
+                 "latitude": 10.5, "longitude": 20.5, "details": text + "d", "address": text + "a",
+                 "precision": "Settlement", "status": "Confirmed", "shelter_type": "Prison",
+                 "shelter_description": text + "s", "sensitivity": "ClassifiedPrivacySensitiveDataInstance"}], text
+    if col.endswith(("_sources", "_types", "_victim_descriptions")):
+        return [{"type": "Other", "detail": text}], text
+    return [text], text        # domains, age ranges, nationalities: plain values
+
+
 def _sample_row():
     """One value per crosswalk column, shaped by its CDM type, each unique so it can be traced."""
     types = cleaner.create_cdm_column_map(cleaner.CDM_FILE_PATH)
@@ -88,11 +109,13 @@ def _sample_row():
         if t == "INT":
             value = str(1000 + i); marker[col] = value
         elif t == "FLOAT":
-            value = f"{10 + i / 1000:.3f}"; marker[col] = value
+            value = f"{10 + i / 1000:.3f}"; marker[col] = str(round(float(value), 3))
         elif t == "DATE":
             d = date(2026, 1, 1) + timedelta(days=i); value = d.isoformat(); marker[col] = value
         elif t == "BOOL":
             value = "true"; marker[col] = None
+        elif t == "LIST":
+            value, marker[col] = _list_value(col, i)
         else:
             value = f"zz{i:03d}zz"; marker[col] = value
         row[col] = value
@@ -106,6 +129,9 @@ def test_every_cdm_type_converts():
     assert len(out) == 1, "sample record was rejected by the cleaner"
     for col, t in types.items():
         if col not in out.columns:
+            continue
+        if t == "LIST":
+            assert out[col].apply(lambda v: isinstance(v, list) and len(v) > 0).all(), col
             continue
         assert out[col].notna().all(), f"{col} ({t}) failed to convert and became missing"
         if t == "INT":
@@ -130,8 +156,9 @@ def test_every_mapped_field_reaches_the_triples():
 def test_missing_values_are_not_written_as_text():
     """An empty optional field must not become the literal text '<NA>' or 'NaT' in the graph."""
     df, _ = _sample_row()
-    df["data_victim_age"] = None
-    df["data_record_date_received"] = None
+    df["data_victims_male_count"] = None
+    df["data_incident_reported_at"] = None
+    df["data_victims_nationalities"] = [[]]
     triples = mapper.generate_triples(cleaner.run_clean_pipeline(df))
     assert "<NA>" not in triples and "NaT" not in triples
 
@@ -143,10 +170,10 @@ def test_checks_catch_a_one_sided_rename():
     cdm_types = cleaner.create_cdm_column_map(cleaner.CDM_FILE_PATH)
     cols = set(load_crosswalk()["flat_column"])
 
-    renamed_in_cdm = {("data_victim_years" if k == "data_victim_age" else k): v for k, v in cdm_types.items()}
+    renamed_in_cdm = {("data_victims_years" if k == "data_victims_male_count" else k): v for k, v in cdm_types.items()}
     assert check_crosswalk_vs_cdm(cols, renamed_in_cdm), "CDM-only rename went unnoticed"
 
-    placeholders = yaml_placeholders() - {"data_victim_age"} | {"data_victim_years"}
+    placeholders = yaml_placeholders() - {"data_victims_male_count"} | {"data_victims_years"}
     cw = load_crosswalk()
     mapped = set(cw.loc[cw["rdf_scope"] == "mapped", "flat_column"])
     assert check_crosswalk_vs_yaml(mapped, placeholders), "YAML-only rename went unnoticed"
